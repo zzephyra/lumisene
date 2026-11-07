@@ -9,11 +9,15 @@ from app.infrastructure.ai.catalog import (
     require_editor_model,
 )
 from app.infrastructure.ai.video_parameters import video_options
-from app.modules.characters.images import CharacterImagesService
 from app.modules.editor.schemas import Composition, CreateDocument
 from app.modules.generation.inputs import GenerationInputService
+from app.modules.production.continuity import (
+    preceding_continuation,
+    require_clip_frames,
+    validate_continuous_take,
+)
 from app.modules.production.models import ProductionRun
-from app.modules.production.prompts import shot_prompt
+from app.modules.production.prompts import continuity_frame, shot_image_prompt, shot_prompt
 from app.modules.production.schemas import Board, CapabilityView, PromptView
 
 
@@ -64,7 +68,9 @@ class ProductionMedia:
             prompt=shot_prompt(board, scene, shot, context["characters"]),
             reference_asset_id=shot.reference_asset_id,
             character_image_id=shot.character_image_id,
-            constraints=["人物一致性依赖实际首帧；当前适配器不支持多图人物锁定或尾帧"],
+            constraints=[
+                "人物照用于生成场景图；采用场景图后才能图生视频。同场景续接使用前镜实际结束帧；不支持多图锁定或双帧控制"
+            ],
         )
 
     async def generate(
@@ -88,16 +94,57 @@ class ProductionMedia:
                 if state.status in ["queued", "running", "submitting", "cancel_requested"]:
                     raise ConflictError("此镜头已有同类任务，请等待结果")
         await service.validate(uow, actor, row, board)
+        validate_continuous_take(board, row.settings)
+        if (
+            row.settings.get("scene_consistency") == "continuous_take"
+            and shot.transition == "continue"
+            and payload.kind == "image"
+        ):
+            raise ValidationError("连续片段直接使用前段视频尾帧，无需生成独立首帧")
         context = await service.plots.characters.storyline_context(
             uow, actor, project, row.story_id
         )
-        prompt = shot.prompt.strip() or shot_prompt(board, scene, shot, context["characters"])
-        asset_id = (
-            shot.selected_image_id
-            if payload.kind == "video" and shot.selected_image_id
-            else shot.reference_asset_id
+        predecessor = (
+            preceding_continuation(board, shot, row.settings) if payload.kind == "video" else None
         )
-        has_reference = bool(asset_id or shot.character_image_id or shot.reference_upload_id)
+        continuation = None
+        if predecessor:
+            if not predecessor.selected_video_id:
+                raise ValidationError("请先完成并采用前一个镜头的视频，再生成连续镜头")
+            source = await service.images.asset_for_download(
+                uow, project_id=project, asset_id=predecessor.selected_video_id
+            )
+            continuation = {
+                "asset_id": str(source.id),
+                "frame": require_clip_frames(predecessor, source.duration_ms) - 1,
+                "shot_id": str(predecessor.id),
+            }
+        if (
+            payload.kind == "video"
+            and not shot.selected_image_id
+            and not continuation
+            and (shot.character_image_id or shot.reference_asset_id or shot.reference_upload_id)
+        ):
+            raise ValidationError(
+                "请先生成并采用当前镜头的场景图片，再生成视频；人物照片不能直接作为镜头首帧"
+            )
+        if payload.kind == "video" and shot.selected_image_id and shot.character_image_id:
+            await service.images.require_recomposed_scene(
+                uow, project_id=project, asset_id=shot.selected_image_id
+            )
+        prompt = (
+            shot_image_prompt(board, scene, shot, context["characters"], row.settings)
+            if payload.kind == "image"
+            else shot_prompt(
+                board, scene, shot, context["characters"], continuing=bool(continuation)
+            )
+        )
+        asset_id = shot.selected_image_id if payload.kind == "video" else shot.reference_asset_id
+        if payload.kind == "image" and not asset_id:
+            asset_id = continuity_frame(scene, shot, row.settings)
+        has_reference = bool(
+            continuation or asset_id or (payload.kind == "image" and shot.reference_upload_id)
+        )
         operation = ("image_to_" if has_reference else "text_to_") + payload.kind
         capability = next(c for c in await self.capabilities(uow) if c.operation == operation)
         if not capability.available:
@@ -107,7 +154,14 @@ class ProductionMedia:
                 raise ValidationError("模型不支持所选参数")
         input_id = None
         if has_reference:
-            if asset_id:
+            if continuation:
+                content = await service.images.video_frame_for_reference(
+                    uow,
+                    project_id=project,
+                    asset_id=predecessor.selected_video_id,
+                    frame=continuation["frame"],
+                )
+            elif asset_id:
                 content = await service.images.reference_image_bytes(
                     uow, project_id=project, asset_id=asset_id
                 )
@@ -124,16 +178,7 @@ class ProductionMedia:
                     object_key=media.object_key
                 )
             else:
-                content = await CharacterImagesService(
-                    service.plots.characters, service.images
-                ).reference_bytes(
-                    uow,
-                    actor,
-                    project,
-                    row.story_id,
-                    shot.reference_character_id,
-                    shot.character_image_id,
-                )
+                raise ValidationError("缺少场景参考图")
             input_id = uuid4()
             # Input upload commits separately. Recheck version and idempotency afterward.
             await GenerationInputService(service.images.settings, service.images.storage).save(
@@ -158,12 +203,16 @@ class ProductionMedia:
                 ):
                     raise ConflictError("此镜头已有同类任务")
         generator = service.images if payload.kind == "image" else service.videos
+        generation_parameters = dict(payload.parameters)
+        if operation == "image_to_image":
+            # Scene construction needs substantial recomposition, unlike small portrait edits.
+            generation_parameters["strength"] = 0.85
         task = await generator.submit(
             uow,
             project_id=project,
             actor_id=actor,
             prompt=prompt,
-            parameters=payload.parameters,
+            parameters=generation_parameters,
             input_id=input_id,
             idempotency_key=str(uuid5(NAMESPACE_URL, f"production:{identity}:{key}")),
             commit=False,
@@ -171,7 +220,9 @@ class ProductionMedia:
         request.update(
             {
                 "prompt": prompt,
+                "generation_parameters": generation_parameters,
                 "characters": context,
+                "continuation": continuation,
                 "reference_asset_id": str(asset_id) if asset_id else None,
             }
         )
@@ -190,6 +241,42 @@ class ProductionMedia:
         )
         await uow.commit()
         return await service.view(uow, actor, project, identity)
+
+    async def validate_continuation_versions(self, uow, actor, row, board):
+        """Changing an upstream adopted video must not silently keep stale downstream footage."""
+        validate_continuous_take(board, row.settings)
+        runs = await self.service.runs(uow, row)
+        ordered = {str(s.id): s for scene in board.scenes for s in scene.shots}
+        for shot in ordered.values():
+            if not shot.selected_video_id:
+                continue
+            verified = False
+            for run in runs:
+                if run.kind != "video" or run.shot_id != shot.id:
+                    continue
+                source = run.request.get("continuation")
+                if not source:
+                    continue
+                state = await self.service.run_view(uow, actor, row, run)
+                if shot.selected_video_id not in state.output_asset_ids:
+                    continue
+                verified = True
+                predecessor = preceding_continuation(board, shot, row.settings)
+                if (
+                    not predecessor
+                    or str(predecessor.id) != source["shot_id"]
+                    or str(predecessor.selected_video_id) != source["asset_id"]
+                    or round(predecessor.duration * 30) - 1 != source["frame"]
+                ):
+                    raise ValidationError(
+                        "前镜版本、时长或衔接设置已改变，请取消采用并重新生成后续连续镜头"
+                    )
+            if (
+                row.settings.get("scene_consistency") == "continuous_take"
+                and shot.transition == "continue"
+                and not verified
+            ):
+                raise ValidationError("已采用视频没有尾帧续接记录，请取消采用并重新生成连续片段")
 
     async def export(self, uow, actor, project, identity, payload, key):
         service = self.service
@@ -212,6 +299,7 @@ class ProductionMedia:
                 )
             seen[shot.selected_video_id] = shot.id
         await service.validate(uow, actor, row, board)
+        await self.validate_continuation_versions(uow, actor, row, board)
         clips = []
         cursor = 0
         for shot in shots:
@@ -220,14 +308,15 @@ class ProductionMedia:
             )
             if not asset.duration_ms:
                 raise ValidationError("视频尚无可靠时长元数据，不能导出")
-            frames = int(asset.duration_ms * 30 / 1000)
+            original_frames = int(asset.duration_ms * 30 / 1000)
+            frames = require_clip_frames(shot, asset.duration_ms)
             clips.append(
                 {
                     "id": str(uuid4()),
                     "asset_id": str(asset.id),
                     "source_start_frame": 0,
                     "source_end_frame": frames,
-                    "original_duration": frames,
+                    "original_duration": original_frames,
                     "timeline_start_frame": cursor,
                     "duration": frames,
                     "muted": row.settings.get("audio_mode") == "silent",

@@ -107,6 +107,16 @@ class ModelCatalog:
             secret_ref=cleaned_secret,
             parameters=schema,
         )
+        if (
+            await self.repository.find_identity(
+                uow.session,
+                provider=cleaned_provider,
+                model_name=cleaned_name,
+                capability=cleaned_capability,
+            )
+            is not None
+        ):
+            raise ConflictError("该模型已经登记")
         if await self.repository.count_configs(uow.session) >= MAX_MODEL_CONFIGS:
             raise ValidationError("Model catalog is full")
         version = await self.repository.next_version(

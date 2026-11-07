@@ -21,6 +21,7 @@ from app.modules.editor.models import (
 from app.modules.editor.schemas import Composition, CreateDocument, SaveDocument
 from app.modules.generation.service import ImageGenerationService
 from app.modules.projects.service import ProjectService
+from pydantic import ValidationError as SchemaValidationError
 from sqlalchemy import delete, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
@@ -330,7 +331,15 @@ class EditorService:
                     await uow.commit()
         except Exception as exc:
             logger.warning(
-                "editor_render_failed", task_id=str(task_id), error_type=type(exc).__name__
+                "editor_render_failed",
+                task_id=str(task_id),
+                error_type=type(exc).__name__,
+                validation_fields=[
+                    {"loc": list(error["loc"]), "type": error["type"]}
+                    for error in exc.errors(include_input=False, include_context=False)
+                ]
+                if isinstance(exc, SchemaValidationError)
+                else [],
             )
             async with factory() as session:
                 await session.execute(

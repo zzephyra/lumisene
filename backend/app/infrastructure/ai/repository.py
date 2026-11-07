@@ -47,6 +47,25 @@ class ModelConfigRepository:
         current = int((await session.execute(stmt)).scalar_one())
         return current + 1
 
+    async def find_identity(
+        self,
+        session: AsyncSession,
+        *,
+        provider: str,
+        model_name: str,
+        capability: str,
+    ) -> ModelConfig | None:
+        stmt = (
+            select(ModelConfig)
+            .where(
+                ModelConfig.provider == provider,
+                ModelConfig.model_name == model_name,
+                ModelConfig.capability == capability,
+            )
+            .limit(1)
+        )
+        return (await session.execute(stmt)).scalar_one_or_none()
+
     async def get_config(self, session: AsyncSession, config_id: UUID) -> ModelConfig | None:
         stmt = select(ModelConfig).where(ModelConfig.id == config_id)
         return (await session.execute(stmt)).scalar_one_or_none()

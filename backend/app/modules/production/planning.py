@@ -10,6 +10,7 @@ from app.core.errors import ApplicationError, ConflictError, ValidationError
 from app.core.logging import get_logger
 from app.infrastructure.db.session import UnitOfWork
 from app.modules.characters.images import CharacterImagesService
+from app.modules.production.continuity import validate_continuous_take
 from app.modules.production.duration import allocate
 from app.modules.production.media import ProductionMedia
 from app.modules.production.models import ProductionRun
@@ -47,7 +48,7 @@ class ProductionPlanning:
             {
                 v
                 for c in capabilities
-                if c.available and c.operation.endswith("video")
+                if c.available and c.operation == "image_to_video"
                 for v in c.parameters.get("duration", [])
             }
         )
@@ -189,6 +190,8 @@ class ProductionPlanning:
                         for scene in result.scenes:
                             for shot in scene.shots:
                                 for character in shot.character_ids:
+                                    if config.get("character_consistency") == "text":
+                                        continue
                                     if character not in choices and not config.get(
                                         "prefer_character_images", True
                                     ):
@@ -215,7 +218,11 @@ class ProductionPlanning:
                                     .get("scene_references", {})
                                     .get(str(shot.source_scene_id), [])
                                 )
-                                if refs and not shot.character_image_id:
+                                if (
+                                    refs
+                                    and not shot.character_image_id
+                                    and shot.transition != "continue"
+                                ):
                                     ref = refs[0]
                                     if ref["source"] == "upload":
                                         shot.reference_upload_id = UUID(ref["id"])
@@ -233,6 +240,8 @@ class ProductionPlanning:
                                     for s in scene.shots
                                 ]
                             result = merged
+                        stage = "continuity"
+                        validate_continuous_take(result, config)
                         job.result, job.status = result.model_dump(mode="json"), "succeeded"
                     except (ValueError, ApplicationError) as exc:
                         job.status = "failed"
@@ -280,6 +289,8 @@ class ProductionPlanning:
 
 def planning_error(stage: str, exc: Exception) -> str:
     """Never expose model output, credentials or raw validation payloads in a toast."""
+    if stage == "continuity" and isinstance(exc, ValidationError):
+        return str(exc)
     if isinstance(exc, SchemaError):
         errors = exc.errors(include_input=False, include_context=False)
         location = errors[0]["loc"] if errors else ()

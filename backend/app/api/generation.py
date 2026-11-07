@@ -163,10 +163,11 @@ async def read_asset_content(
     projects: ProjectServiceDep,
     generations: ImageGenerationDep,
     range_header: Annotated[str | None, Header(alias="Range")] = None,
+    download: bool = False,
 ) -> Response:
     await projects.get_project(uow, principal.user_id, project_id)
     asset = await generations.asset_for_download(uow, project_id=project_id, asset_id=asset_id)
-    return await serve_asset_content(asset, uow, generations, range_header)
+    return await serve_asset_content(asset, uow, generations, range_header, download=download)
 
 
 async def serve_asset_content(
@@ -174,6 +175,8 @@ async def serve_asset_content(
     uow: UnitOfWork,
     generations: ImageGenerationService,
     range_header: str | None,
+    *,
+    download: bool = False,
 ) -> Response:
     object_key = asset.object_key
     mime = asset.mime
@@ -183,7 +186,7 @@ async def serve_asset_content(
     storage = generations.storage
     # Image editing reads pixels with fetch. A redirect to Qiniu is cross-origin and
     # cannot be read, while an <img> can still follow it. Return image bytes directly.
-    if provider == "qiniu" and kind != "IMAGE":
+    if provider == "qiniu" and kind != "IMAGE" and not download:
         signer = getattr(storage, "signed_download_url", None)
         if signer is None:
             raise ValidationError("作品存储未配置签名访问")

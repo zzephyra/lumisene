@@ -78,6 +78,43 @@ async def probe(path: Path) -> dict:
     }
 
 
+async def extract_frame(path: Path, frame: int) -> bytes:
+    """Match the editor's normalized 30fps timeline, including VFR sources."""
+    if not 0 <= frame < 18000:
+        raise ValueError("Invalid reference frame")
+    info = await probe(path)
+    if frame >= info["frames"]:
+        raise ValueError("Reference frame exceeds source")
+    data = await command(
+        "ffmpeg",
+        "-nostdin",
+        "-v",
+        "error",
+        "-threads",
+        "2",
+        "-protocol_whitelist",
+        "file,pipe",
+        "-format_whitelist",
+        "mov,matroska,webm",
+        "-i",
+        str(path),
+        "-vf",
+        f"fps=30,select=eq(n\\,{frame})",
+        "-frames:v",
+        "1",
+        "-an",
+        "-f",
+        "image2pipe",
+        "-c:v",
+        "png",
+        "pipe:1",
+        timeout=90,
+    )
+    if not data.startswith(b"\x89PNG\r\n\x1a\n"):
+        raise ValueError("No decodable reference frame")
+    return data
+
+
 async def render(composition: dict, inputs: dict[str, Path], directory: Path) -> Path:
     """Render segments separately to bound decoder concurrency, then concatenate."""
     width, height, fps = composition["width"], composition["height"], composition["fps"]

@@ -29,16 +29,12 @@ def allocate(board: Board, settings: ProductionSettings, supported: list[int]) -
         for shot in shots
     ]
     target = settings.target_duration
-    durations = [round(target * weight / sum(weights), 2) for weight in weights]
-    durations[-1] = round(target - sum(durations[:-1]), 2)
+    cap = min(max(supported), 120) if supported else 120
+    durations = _bounded_durations(weights, target, cap)
     for shot, duration in zip(shots, durations, strict=True):
-        shot.duration = max(0.1, min(120, duration))
-    cap = max(supported) if supported else None
-    if cap is None:
-        risks.append("部分镜头时长超出当前模型单次能力，需拆分镜头或调整制作计划。")
-    else:
-        _cap_without_copying(result, cap, risks)
-    shots = [shot for scene in result.scenes for shot in scene.shots]
+        shot.duration = duration
+    if not supported:
+        risks.append("尚未获取模型时长能力，请在生成前检查模型配置。")
     risks.extend(find_duplicates(result))
     for shot in shots:
         choices = sorted(value for value in supported if value >= shot.duration)
@@ -57,13 +53,29 @@ def allocate(board: Board, settings: ProductionSettings, supported: list[int]) -
     return result
 
 
-def _cap_without_copying(board: Board, cap: int, risks: list[str]) -> None:
-    """A long beat becomes one model clip. Copying it would repeat the same picture."""
-    if any(shot.duration > cap for scene in board.scenes for shot in scene.shots):
-        risks.append(
-            "部分镜头长于模型单次上限，只保留一段可生成时长，不会复制同一画面来凑目标时长。请按不同事件增加镜头。"
-        )
-    for scene in board.scenes:
-        for shot in scene.shots:
-            if shot.duration > cap:
-                shot.duration = float(cap)
+def _bounded_durations(weights: list[float], target: int, cap: int) -> list[float]:
+    """Distribute centiseconds within bounds without losing time to clipping/rounding."""
+    minimum, maximum = 10, cap * 100
+    count = len(weights)
+    budget = max(count * minimum, min(target * 100, count * maximum))
+    values = [minimum] * count
+    remaining = budget - sum(values)
+    while remaining:
+        active = [i for i in range(count) if values[i] < maximum]
+        total_weight = sum(weights[i] for i in active)
+        shares = {i: remaining * weights[i] / total_weight for i in active}
+        saturated = [i for i in active if shares[i] >= maximum - values[i]]
+        if saturated:
+            for i in saturated:
+                remaining -= maximum - values[i]
+                values[i] = maximum
+            continue
+        for i in active:
+            increment = int(shares[i])
+            values[i] += increment
+            remaining -= increment
+        # Largest-remainder rounding keeps the exact feasible target and stable order.
+        for i in sorted(active, key=lambda i: -(shares[i] - int(shares[i])))[:remaining]:
+            values[i] += 1
+        remaining = 0
+    return [value / 100 for value in values]

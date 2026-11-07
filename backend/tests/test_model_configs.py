@@ -184,9 +184,14 @@ def test_published_content_stays_immutable_and_can_be_restored(api) -> None:
     _login(client, settings, "owner@example.com", PASSWORD)
     asyncio.run(_grant(settings, "owner@example.com"))
     first = _publish(client, settings, model_name="gpt-4o", capability="text_generation")
-    second = _publish(client, settings, model_name="gpt-4o", capability="text_generation")
+    duplicate = client.post(
+        "/api/v1/admin/model-configs",
+        json={**_body(), "model_name": "gpt-4o", "capability": "text_generation"},
+        headers=_mutation_headers(client, settings),
+    )
+    assert duplicate.status_code == 409
+    assert duplicate.json()["error"]["message"] == "该模型已经登记"
     assert first["config_version"] == 1
-    assert second["config_version"] == 2
     assert first["secret_ref"] == "openai_api_key"
 
     rewritten = client.patch(
@@ -236,7 +241,7 @@ def test_published_content_stays_immutable_and_can_be_restored(api) -> None:
     )
     assert repeated.status_code == 200
     audits = asyncio.run(_audits(settings.database_url))
-    assert [row[3] for row in audits] == ["created", "created", "disabled", "enabled"]
+    assert [row[3] for row in audits] == ["created", "disabled", "enabled"]
     assert all(LEAKED_KEY not in " ".join(map(str, row)) for row in audits)
     assert "secret_ref" not in asyncio.run(_audit_columns(settings.database_url))
 

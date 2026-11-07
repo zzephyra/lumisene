@@ -195,6 +195,7 @@ def test_generation_versions_replay_reference_guard_and_real_export(
                         "id": shot,
                         "description": "海港",
                         "prompt": "a quiet harbor",
+                        "duration": 3,
                         "confirmed": True,
                     }
                 ],
@@ -433,7 +434,7 @@ def test_v2_duration_is_weighted_bounded_and_pacing_sensitive():
     assert all(s.duration <= 15 for s in shots)
     assert all(s.generation_duration in {5, 10, 15} for s in shots)
     assert shots[1].duration >= shots[0].duration
-    assert any("不会复制同一画面" in risk for risk in result.risks)
+    assert sum(s.duration for s in shots) == 30
     solo = Board.model_validate(
         {
             "scenes": [
@@ -450,8 +451,8 @@ def test_v2_duration_is_weighted_bounded_and_pacing_sensitive():
     assert clips[0].prompt == "人物拿起钥匙出门，镜头跟拍"
     assert clips[0].duration == 5
     assert clips[0].generation_duration == 5
-    slow = allocate(board, ProductionSettings(target_duration=30, pacing="slow"), [5, 10, 15])
-    fast = allocate(board, ProductionSettings(target_duration=30, pacing="fast"), [5, 10, 15])
+    slow = allocate(board, ProductionSettings(target_duration=10, pacing="slow"), [5, 10, 15])
+    fast = allocate(board, ProductionSettings(target_duration=10, pacing="fast"), [5, 10, 15])
     assert slow.scenes[0].shots[0].duration > fast.scenes[0].shots[0].duration
     assert board.scenes[0].shots[0].duration == 5
 
@@ -581,8 +582,7 @@ def test_story_execution_isolated_confirmed_and_restart_safe(
         "text_to_video",
         "wan2.1-i2v-turbo" if requires_frame else "model-test",
     )
-    if requires_frame:
-        assigned(client, settings, owner, "text_to_image")
+    assigned(client, settings, owner, "text_to_image")
     root = story_url + "/productions"
     created = client.post(
         root,
@@ -613,7 +613,10 @@ def test_story_execution_isolated_confirmed_and_restart_safe(
     shot = str(uuid4())
     board = {
         "scenes": [
-            {"title": "海港", "shots": [{"id": shot, "description": "海港", "confirmed": True}]}
+            {
+                "title": "海港",
+                "shots": [{"id": shot, "description": "海港", "confirmed": True, "duration": 5}],
+            }
         ]
     }
     saved = client.put(
@@ -624,6 +627,10 @@ def test_story_execution_isolated_confirmed_and_restart_safe(
     payload = {"expected_version": 2, "acknowledge_unpriced": False, "auto_export": True}
     h = {**headers, "Idempotency-Key": "execute-once"}
     result = client.post(url + "/execute", json=payload, headers=h)
+    if not requires_frame:
+        assert result.status_code == 422, result.text
+        assigned(client, settings, owner, "text_to_video", "wan2.1-i2v-turbo")
+        result = client.post(url + "/execute", json=payload, headers=h)
     assert result.status_code == 202, result.text
     assert len(result.json()["runs"]) == 1
     assert (
@@ -637,41 +644,38 @@ def test_story_execution_isolated_confirmed_and_restart_safe(
         == 404
     )
     path = tmp_path / "shot.mp4"
-    asyncio.run(sample(path))
+    asyncio.run(sample(path, duration=5))
 
     async def progress():
         engine = create_db_engine(settings)
         factory = create_session_factory(engine)
         service = services(settings, storage, factory)
         await ProductionExecution(service).collect(factory)
-        if requires_frame:
-            from io import BytesIO
+        from io import BytesIO
 
-            from PIL import Image
+        from PIL import Image
 
-            async with factory() as session:
-                image_run = await session.scalar(
-                    select(ProductionRun).where(
-                        ProductionRun.production_id == UUID(data["id"]),
-                        ProductionRun.kind == "image",
-                    )
+        async with factory() as session:
+            image_run = await session.scalar(
+                select(ProductionRun).where(
+                    ProductionRun.production_id == UUID(data["id"]),
+                    ProductionRun.kind == "image",
                 )
-                assert image_run is not None
-                image_task_id = image_run.task_id
-                task = await service.images.get(
-                    UnitOfWork(session), project_id=UUID(project), task_id=image_task_id
-                )
-                task.status = "running"
-                await session.commit()
-            buffer = BytesIO()
-            Image.new("RGB", (256, 256), "white").save(buffer, format="PNG")
-            image_service = ImageGenerationService(
-                settings, session_factory=factory, storage=storage
             )
-            await image_service._store(
-                image_task_id, UUID(project), owner.id, [(buffer.getvalue(), "image/png")]
+            assert image_run is not None
+            image_task_id = image_run.task_id
+            task = await service.images.get(
+                UnitOfWork(session), project_id=UUID(project), task_id=image_task_id
             )
-            await ProductionExecution(service).collect(factory)
+            task.status = "running"
+            await session.commit()
+        buffer = BytesIO()
+        Image.new("RGB", (256, 256), "white").save(buffer, format="PNG")
+        image_service = ImageGenerationService(settings, session_factory=factory, storage=storage)
+        await image_service._store(
+            image_task_id, UUID(project), owner.id, [(buffer.getvalue(), "image/png")]
+        )
+        await ProductionExecution(service).collect(factory)
         # A fresh collector resumes the durable run without creating a second paid task.
         await ProductionExecution(service).collect(factory)
         async with factory() as session:
@@ -684,6 +688,7 @@ def test_story_execution_isolated_confirmed_and_restart_safe(
                 )
             )
             assert len(runs) == 1
+            assert runs[0].request["reference_asset_id"] is not None
             task_id = runs[0].task_id
             task = await service.images.get(
                 UnitOfWork(session), project_id=UUID(project), task_id=task_id
@@ -706,7 +711,7 @@ def test_story_execution_isolated_confirmed_and_restart_safe(
     assert result["board"]["scenes"][0]["shots"][0]["selected_video_id"]
     replay = client.post(url + "/execute", json=payload, headers=h)
     assert replay.status_code == 202, replay.text
-    assert len(replay.json()["runs"]) == (4 if requires_frame else 3)
+    assert len(replay.json()["runs"]) == 4
     assert next(r for r in result["runs"] if r["kind"] == "export")["output_asset_ids"]
     copied = client.post(url + "/copy-settings", headers=headers)
     assert copied.status_code == 201, copied.text
@@ -859,3 +864,502 @@ def test_plan_errors_do_not_expose_model_payload():
     assert "人物引用" in planning_error("format", error.value)
     assert "private-value" not in planning_error("format", error.value)
     assert "原文" in planning_error("origins", ValueError("private script"))
+
+
+def test_duration_redistributes_clipped_time_and_preserves_feasible_total():
+    from app.modules.production.duration import allocate
+    from app.modules.production.schemas import Board, ProductionScene, ProductionSettings, Shot
+
+    board = Board(
+        scenes=[
+            ProductionScene(
+                title="场景",
+                shots=[
+                    Shot(narrative_role=role, description=str(i))
+                    for i, role in enumerate(
+                        ["climax", "conflict", "dialogue", "transition", "establishing", "action"]
+                    )
+                ],
+            )
+        ]
+    )
+    for target in [5, 23, 30, 31]:
+        result = allocate(board, ProductionSettings(target_duration=target), [5])
+        shots = result.scenes[0].shots
+        assert round(sum(s.duration for s in shots), 2) == min(target, 30)
+        assert all(0.1 <= s.duration <= 5 for s in shots)
+        assert all(s.generation_duration == 5 for s in shots)
+        assert [s.id for s in shots] == [s.id for s in board.scenes[0].shots]
+        assert any("无法满足目标时长" in r for r in result.risks) == (target > 30)
+    assert all(s.duration == 5 for s in board.scenes[0].shots)
+
+
+def test_scene_frames_use_identity_but_not_portrait_background():
+    from app.modules.production.prompts import continuity_frame, shot_image_prompt
+    from app.modules.production.schemas import Board, ProductionScene, Shot
+
+    character, portrait, frame = uuid4(), uuid4(), uuid4()
+    first = Shot(
+        character_ids=[character],
+        reference_character_id=character,
+        character_image_id=portrait,
+        selected_image_id=frame,
+        description="拿起手机",
+    )
+    second = first.model_copy(
+        update={
+            "id": uuid4(),
+            "selected_image_id": None,
+            "description": "放下手机",
+            "framing": "手部特写",
+        }
+    )
+    scene = ProductionScene(title="室内工作室", description="木桌，窗外雨夜", shots=[first, second])
+    board = Board(scenes=[scene], visual_style="写实悬疑")
+    prompt = shot_image_prompt(board, scene, first, [], {"aspect_ratio": "9:16"})
+    assert "生成当前场景的完整电影首帧" in prompt
+    assert "修改参考图" not in prompt
+    assert "室内工作室" in prompt and "9:16" in prompt
+    assert "动作开始前的一个瞬间" in prompt
+    assert continuity_frame(scene, second, {}) == frame
+    prompt = shot_image_prompt(board, scene, second, [], {})
+    assert "同场景前镜首帧" in prompt and "手部特写" in prompt
+    assert continuity_frame(scene, second, {"scene_consistency": "independent"}) is None
+    second.environment = "室外街道"
+    assert continuity_frame(scene, second, {}) is None
+    second.environment = ""
+    second.character_ids = [uuid4()]
+    assert continuity_frame(scene, second, {}) is None
+    new_scene = ProductionScene(title="公寓", shots=[first.model_copy(update={"id": uuid4()})])
+    assert continuity_frame(new_scene, new_scene.shots[0], {}) is None
+
+
+def test_image_prompt_keeps_custom_visual_details_and_scene_specificity():
+    from app.modules.production.prompts import shot_image_prompt
+    from app.modules.production.schemas import Board, ProductionScene, Shot
+
+    shot = Shot(description="进入公寓", prompt="琥珀色灯光", environment="客厅", confirmed=True)
+    scene = ProductionScene(title="公寓", shots=[shot])
+    prompt = shot_image_prompt(Board(scenes=[scene]), scene, shot, [], {})
+    assert "琥珀色灯光" in prompt and "公寓" in prompt
+    assert "提取静态视觉信息" in prompt
+
+
+def test_two_segments_use_real_tail_frame_and_preserve_checkpoint(video_api, tmp_path):  # noqa: F811
+    """6s > the 5s model limit. Provider/storage are doubles; decoding/export are real."""
+    from io import BytesIO
+
+    from app.modules.generation.models import GenerationInput
+    from app.modules.production.execution import ProductionExecution
+    from app.modules.production.media import ProductionMedia
+    from app.modules.production.schemas import ExecuteProduction
+    from PIL import Image
+    from sqlalchemy import select
+
+    client, settings, storage = video_api
+    owner, headers, story_url, project = setup(client, settings)
+    assigned(client, settings, owner, "text_to_video", "wan2.1-i2v-turbo")
+    assigned(client, settings, owner, "text_to_image")
+    root = story_url + "/productions"
+    data = client.post(
+        root,
+        json={
+            "story_id": story_url.split("/")[-1],
+            "title": "连续动作",
+            "settings": {"target_duration": 6},
+        },
+        headers=headers,
+    ).json()
+    url = root + "/" + data["id"]
+    first, second = uuid4(), uuid4()
+    board = {
+        "scenes": [
+            {
+                "title": "厨房",
+                "shots": [
+                    {"id": str(first), "description": "抬起杯子", "duration": 3, "confirmed": True},
+                    {
+                        "id": str(second),
+                        "description": "喝水",
+                        "duration": 3,
+                        "confirmed": True,
+                        "transition": "continue",
+                    },
+                ],
+            }
+        ]
+    }
+    saved = client.put(
+        url + "/board", json={"expected_version": 1, "board": board}, headers=headers
+    )
+    assert saved.status_code == 200, saved.text
+    result = client.post(
+        url + "/execute",
+        json={"expected_version": 2, "auto_export": True},
+        headers={**headers, "Idempotency-Key": "continuous"},
+    )
+    assert result.status_code == 202, result.text
+    source = tmp_path / "segment.mp4"
+    asyncio.run(sample(source, duration=5))
+
+    async def progress():
+        engine = create_db_engine(settings)
+        factory = create_session_factory(engine)
+        service = services(settings, storage, factory)
+        executor = ProductionExecution(service)
+        identity, project_id = UUID(data["id"]), UUID(project)
+
+        async def runs(kind):
+            async with factory() as session:
+                return list(
+                    await session.scalars(
+                        select(ProductionRun)
+                        .where(ProductionRun.production_id == identity, ProductionRun.kind == kind)
+                        .order_by(ProductionRun.created_at)
+                    )
+                )
+
+        async def finish(run, image=False):
+            async with factory() as session:
+                task = await service.images.get(
+                    UnitOfWork(session), project_id=project_id, task_id=run.task_id
+                )
+                task.status = "running"
+                await session.commit()
+            if image:
+                buffer = BytesIO()
+                Image.new("RGB", (320, 240), "red").save(buffer, format="PNG")
+                await ImageGenerationService(
+                    settings, session_factory=factory, storage=storage
+                )._store(run.task_id, project_id, owner.id, [(buffer.getvalue(), "image/png")])
+            else:
+                await VideoGenerationService(
+                    settings, session_factory=factory, storage=storage
+                )._store(run.task_id, project_id, owner.id, (source.read_bytes(), "video/mp4"))
+
+        await executor.collect(factory)
+        await finish((await runs("image"))[0], image=True)
+        await executor.collect(factory)
+        await finish((await runs("video"))[0])
+        await executor.collect(factory)
+        videos = await runs("video")
+        assert len(videos) == 2
+        assert len(await runs("image")) == 1  # No redraw between the two segments.
+        continuation = videos[1].request["continuation"]
+        assert continuation["shot_id"] == str(first)
+        assert continuation["frame"] == 89  # Planned 3s, not provider's full 5s.
+        async with factory() as session:
+            uow = UnitOfWork(session)
+            row = await service.get(uow, owner.id, project_id, identity)
+            assert (
+                str(row.board["scenes"][0]["shots"][0]["selected_video_id"])
+                == continuation["asset_id"]
+            )
+            task = await service.images.get(uow, project_id=project_id, task_id=videos[1].task_id)
+            source_input = await session.get(GenerationInput, task.input_id)
+            pixels = Image.open(
+                BytesIO(await storage.get_object(object_key=source_input.image_key))
+            )
+            assert pixels.getpixel((160, 120))[2] > 200
+            # Simulate downstream failure. The preceding video must remain adopted.
+            task.status = "failed"
+            await session.commit()
+        await executor.collect(factory)
+        assert (await runs("execution"))[0].status == "failed"
+        async with factory() as session:
+            uow = UnitOfWork(session)
+            row = await service.get(uow, owner.id, project_id, identity)
+            assert row.board["scenes"][0]["shots"][0]["selected_video_id"]
+            await executor.submit(
+                uow,
+                owner.id,
+                project_id,
+                identity,
+                ExecuteProduction(expected_version=row.version, auto_export=True),
+                "retry-continuous",
+            )
+        await executor.collect(factory)
+        videos = await runs("video")
+        assert len(videos) == 3 and len(await runs("image")) == 1
+        assert videos[2].request["continuation"] == continuation
+        await ProductionExecution(service).collect(factory)
+        assert len(await runs("video")) == 3  # Restart/poll does not resubmit.
+        await finish(videos[2])
+        await executor.collect(factory)
+        assert await service.editor.execute_next(factory)
+        await executor.collect(factory)
+        assert (await runs("execution"))[-1].status == "succeeded"
+        async with factory() as session:
+            uow = UnitOfWork(session)
+            row = await service.get(uow, owner.id, project_id, identity)
+            export = (await runs("export"))[0]
+            view = await service.run_view(uow, owner.id, row, export)
+            asset = await service.images.asset_for_download(
+                uow, project_id=project_id, asset_id=view.output_asset_ids[0]
+            )
+            from app.infrastructure.media.render import probe
+
+            exported = tmp_path / "final.mp4"
+            exported.write_bytes(await storage.get_object(object_key=asset.object_key))
+            assert (await probe(exported))["frames"] == 180
+            from app.modules.production.schemas import Board
+
+            changed = Board.model_validate(row.board)
+            changed.scenes[0].shots[0].duration = 2
+            from app.core.errors import ValidationError as AppValidationError
+
+            with pytest.raises(AppValidationError, match="前镜版本"):
+                await ProductionMedia(service).validate_continuation_versions(
+                    uow, owner.id, row, changed
+                )
+        await engine.dispose()
+
+    asyncio.run(progress())
+
+
+def test_batch_delete_is_story_scoped_and_skips_active_runs(api):  # noqa: F811
+    from app.modules.generation.models import Asset
+    from sqlalchemy import func, select
+
+    client, settings = api
+    owner, headers, story_url, project = setup(client, settings)
+    story = story_url.rsplit("/", 1)[-1]
+    base = f"{story_url}/productions"
+    first = client.post(base, json={"story_id": story, "title": "可删除"}, headers=headers)
+    second = client.post(base, json={"story_id": story, "title": "生成中"}, headers=headers)
+    assert first.status_code == 201, first.text
+    assert second.status_code == 201, second.text
+    idle, busy = first.json()["id"], second.json()["id"]
+
+    async def mark_running():
+        engine = create_db_engine(settings)
+        factory = create_session_factory(engine)
+        async with factory() as session:
+            session.add(
+                ProductionRun(
+                    project_id=UUID(project),
+                    production_id=UUID(busy),
+                    actor_id=owner.id,
+                    kind="video",
+                    idempotency_key="batch-delete-active",
+                    request_hash="a" * 64,
+                    request={},
+                    status="running",
+                )
+            )
+            before = await session.scalar(select(func.count()).select_from(Asset))
+            await session.commit()
+        await engine.dispose()
+        return before
+
+    assets_before = asyncio.run(mark_running())
+    other = client.post(
+        f"/api/v1/projects/{project}/stories", json={"title": "另一部"}, headers=headers
+    )
+    assert other.status_code == 201, other.text
+    foreign = client.post(
+        f"/api/v1/projects/{project}/stories/{other.json()['id']}/productions/batch-delete",
+        json={"ids": [idle]},
+        headers=headers,
+    )
+    assert foreign.status_code == 404, foreign.text
+    assert client.get(base + "/" + idle, headers=headers).status_code == 200
+
+    mixed = client.post(base + "/batch-delete", json={"ids": [idle, busy]}, headers=headers)
+    assert mixed.status_code == 200, mixed.text
+    assert mixed.json() == {"deleted": 1, "skipped": 1}
+    listed = client.get(base, headers=headers).json()
+    assert [item["id"] for item in listed] == [busy]
+    blocked = client.post(base + "/batch-delete", json={"ids": [busy]}, headers=headers)
+    assert blocked.status_code == 409, blocked.text
+    assert client.get(base + "/" + busy, headers=headers).status_code == 200
+
+    async def assets_after():
+        engine = create_db_engine(settings)
+        factory = create_session_factory(engine)
+        async with factory() as session:
+            count = await session.scalar(select(func.count()).select_from(Asset))
+        await engine.dispose()
+        return count
+
+    assert asyncio.run(assets_after()) == assets_before
+
+
+def test_parallel_execution_limits_dependencies_failure_drain_and_retry(video_api, tmp_path):  # noqa: F811
+    """Real PG state and media; model completions are explicitly simulated."""
+    from io import BytesIO
+
+    from app.modules.production.execution import ProductionExecution
+    from app.modules.production.schemas import ExecuteProduction
+    from PIL import Image
+    from sqlalchemy import select
+
+    client, settings, storage = video_api
+    owner, headers, story_url, project = setup(client, settings)
+    assigned(client, settings, owner, "text_to_video", "wan2.1-i2v-turbo")
+    assigned(client, settings, owner, "text_to_image")
+    root = story_url + "/productions"
+    data = client.post(
+        root,
+        json={
+            "story_id": story_url.split("/")[-1],
+            "title": "并发制作",
+            "settings": {"target_duration": 15},
+        },
+        headers=headers,
+    ).json()
+    url = root + "/" + data["id"]
+    a, continuation, b, c, d = [uuid4() for _ in range(5)]
+
+    def shot(identity, transition="cut"):
+        return {
+            "id": str(identity),
+            "description": "独立动作",
+            "duration": 3,
+            "confirmed": True,
+            "transition": transition,
+        }
+
+    board = {
+        "scenes": [
+            {"title": "厨房", "shots": [shot(a), shot(continuation, "continue")]},
+            {"title": "街道", "shots": [shot(b)]},
+            {"title": "车站", "shots": [shot(c)]},
+            {"title": "公园", "shots": [shot(d)]},
+        ]
+    }
+    saved = client.put(
+        url + "/board", json={"expected_version": 1, "board": board}, headers=headers
+    )
+    assert saved.status_code == 200, saved.text
+    submitted = client.post(
+        url + "/execute",
+        json={"expected_version": 2, "auto_export": True},
+        headers={**headers, "Idempotency-Key": "parallel"},
+    )
+    assert submitted.status_code == 202, submitted.text
+    source = tmp_path / "parallel.mp4"
+    asyncio.run(sample(source, duration=5))
+
+    async def progress():
+        engine = create_db_engine(settings)
+        factory = create_session_factory(engine)
+        service = services(settings, storage, factory)
+        executor = ProductionExecution(service)
+        identity, project_id = UUID(data["id"]), UUID(project)
+
+        async def runs(kind):
+            async with factory() as session:
+                return list(
+                    await session.scalars(
+                        select(ProductionRun)
+                        .where(ProductionRun.production_id == identity, ProductionRun.kind == kind)
+                        .order_by(ProductionRun.created_at)
+                    )
+                )
+
+        async def finish(run, failed=False):
+            async with factory() as session:
+                task = await service.images.get(
+                    UnitOfWork(session), project_id=project_id, task_id=run.task_id
+                )
+                task.status = "failed" if failed else "running"
+                if failed:
+                    task.error_message = "首帧测试失败"
+                await session.commit()
+            if failed:
+                return
+            if run.kind == "image":
+                buffer = BytesIO()
+                Image.new("RGB", (320, 240), "red").save(buffer, format="PNG")
+                await ImageGenerationService(
+                    settings, session_factory=factory, storage=storage
+                )._store(run.task_id, project_id, owner.id, [(buffer.getvalue(), "image/png")])
+            else:
+                await VideoGenerationService(
+                    settings, session_factory=factory, storage=storage
+                )._store(run.task_id, project_id, owner.id, (source.read_bytes(), "video/mp4"))
+
+        await executor.collect(factory)
+        images = await runs("image")
+        assert [r.shot_id for r in images] == [a, b]  # Limit 2; continuation waits on A video.
+        await ProductionExecution(service).collect(factory)
+        assert len(await runs("image")) == 2  # Restart-safe, no duplicate paid task.
+        await finish(images[1])  # B ready before A: no head-of-line blocking.
+        await executor.collect(factory)
+        assert [r.shot_id for r in await runs("video")] == [b]
+        assert [r.shot_id for r in await runs("image")] == [a, b, c]
+        await finish((await runs("image"))[-1])
+        await executor.collect(factory)
+        assert [r.shot_id for r in await runs("video")] == [b, c]
+        assert [r.shot_id for r in await runs("image")] == [a, b, c, d]
+        await finish((await runs("image"))[-1])
+        await executor.collect(factory)
+        assert len(await runs("video")) == 2  # D ready, but both video slots are occupied.
+        await finish(images[0], failed=True)
+        await executor.collect(factory)
+        assert (await runs("execution"))[0].status == "running"  # Drain paid children.
+        assert len(await runs("video")) == 2
+        await finish((await runs("video"))[1])
+        await executor.collect(factory)
+        assert (await runs("execution"))[0].status == "running"
+        await finish((await runs("video"))[0])
+        await executor.collect(factory)
+        job = (await runs("execution"))[0]
+        assert job.status == "failed" and "首帧测试失败" in job.error
+        assert not await runs("export")  # No partial film.
+        async with factory() as session:
+            uow = UnitOfWork(session)
+            row = await service.get(uow, owner.id, project_id, identity)
+            assert row.board["scenes"][1]["shots"][0]["selected_video_id"]
+            assert row.board["scenes"][2]["shots"][0]["selected_video_id"]
+            await executor.submit(
+                uow,
+                owner.id,
+                project_id,
+                identity,
+                ExecuteProduction(expected_version=row.version, auto_export=True),
+                "retry-parallel",
+            )
+        await executor.collect(factory)
+        assert [r.shot_id for r in await runs("image")] == [a, b, c, d, a]
+        assert [r.shot_id for r in await runs("video")] == [b, c, d]  # B/C reused; D resumes.
+        await engine.dispose()
+
+    asyncio.run(progress())
+
+
+def test_plan_preserves_legacy_progression_without_relaxing_schema():
+    import json
+
+    from pydantic import ValidationError as SchemaError
+
+    raw = {
+        "scenes": [
+            {
+                "title": "室内",
+                "shots": [
+                    {
+                        "description": "看向门口",
+                        "progression_to_next": "门外传来声音",
+                        "transition": "cut",
+                    }
+                ],
+            }
+        ]
+    }
+    board = validate_plan(json.dumps(raw))
+    assert board.scenes[0].shots[0].description == "看向门口\n衔接说明：门外传来声音"
+    assert board.scenes[0].shots[0].transition == "cut"
+    shot = raw["scenes"][0]["shots"][0]
+    shot["progression_to_next"] = {"command": "continue"}
+    with pytest.raises(ValueError):
+        validate_plan(json.dumps(raw))
+    shot["progression_to_next"] = ""
+    shot["unrecognized"] = "must not be ignored"
+    with pytest.raises(SchemaError):
+        validate_plan(json.dumps(raw))
+    del shot["unrecognized"]
+    shot["confirmed"] = True
+    with pytest.raises(ValueError):
+        validate_plan(json.dumps(raw))

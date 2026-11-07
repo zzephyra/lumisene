@@ -133,6 +133,41 @@ export function ShotInspector({
           />
         </label>
         <label>
+          与前镜衔接
+          <Select
+            id="shot-transition"
+            value={shot.transition ?? "auto"}
+            disabled={locked}
+            onChange={(value) =>
+              onChange({ transition: value as Shot["transition"] })
+            }
+            options={[
+              { value: "auto", label: "自动 · 同场景同机位续接" },
+              { value: "continue", label: "连续 · 使用前镜结束帧" },
+              { value: "cut", label: "切镜 · 重新构图" },
+            ]}
+          />
+        </label>
+        <p className="text-muted">
+          连续镜头需先完成前镜；换场景、人物或机位请选择切镜。续接时请取消另选的首帧。
+        </p>
+        <label>
+          动作起点
+          <textarea
+            value={shot.start_state ?? ""}
+            maxLength={300}
+            onChange={(e) => onChange({ start_state: e.target.value })}
+          />
+        </label>
+        <label>
+          动作终点
+          <textarea
+            value={shot.end_state ?? ""}
+            maxLength={300}
+            onChange={(e) => onChange({ end_state: e.target.value })}
+          />
+        </label>
+        <label>
           时长（秒）
           <input
             type="number"

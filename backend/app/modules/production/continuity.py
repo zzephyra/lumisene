@@ -52,3 +52,68 @@ def _text(value: str) -> str:
 
 def _motion(shot: Shot) -> str:
     return _text(shot.action + shot.description)
+
+
+def preceding_continuation(board: Board, shot: Shot, settings: dict) -> Shot | None:
+    """Resolve a continuation dependency, never infer a link across a scene cut."""
+    from app.core.errors import ValidationError
+
+    explicit = shot.transition == "continue"
+    if shot.transition == "cut" or (
+        not explicit and settings.get("scene_consistency", "continuous") == "independent"
+    ):
+        return None
+    scene = next(c for c in board.scenes if any(s.id == shot.id for s in c.shots))
+    index = next(i for i, s in enumerate(scene.shots) if s.id == shot.id)
+    previous = scene.shots[index - 1] if index else None
+    compatible = previous is not None and (
+        previous.source_scene_id == shot.source_scene_id
+        and set(previous.character_ids) == set(shot.character_ids)
+        and previous.character_image_id == shot.character_image_id
+        and _text(previous.environment) == _text(shot.environment)
+        and _text(previous.framing) == _text(shot.framing)
+        and _text(previous.angle) == _text(shot.angle)
+        and not (shot.selected_image_id or shot.reference_asset_id or shot.reference_upload_id)
+    )
+    if explicit and not compatible:
+        raise ValidationError(
+            "连续镜头必须有同场景、同人物与机位的前镜，且不能另选首帧或环境参考；请改为切镜或调整配置"
+        )
+    return previous if compatible else None
+
+
+def planned_frames(shot: Shot) -> int:
+    return max(1, round(shot.duration * 30))
+
+
+def require_clip_frames(shot: Shot, duration_ms: int | None) -> int:
+    from app.core.errors import ValidationError
+
+    if not duration_ms or int(duration_ms * 30 / 1000) < planned_frames(shot):
+        raise ValidationError(
+            "镜头视频短于计划时长，请重新生成或调整镜头时长；不会自动循环或冻结补足"
+        )
+    return planned_frames(shot)
+
+
+def validate_continuous_take(board: Board, settings: dict) -> None:
+    """An explicit long take cannot silently fall back to independent first frames."""
+    from app.core.errors import ValidationError
+
+    if settings.get("scene_consistency") != "continuous_take":
+        return
+    if len(board.scenes) != 1 or not board.scenes[0].shots:
+        raise ValidationError("连续长镜头只能包含一个场景，请选择一个连续事件重新规划")
+    shots = board.scenes[0].shots
+    for index, shot in enumerate(shots):
+        if not shot.start_state.strip() or not shot.end_state.strip():
+            raise ValidationError("连续长镜头必须填写每段的起始与结束状态，请重新规划")
+        if not index:
+            if shot.transition == "continue":
+                raise ValidationError("连续长镜头第一段没有前镜，请将第一段设为切镜")
+            continue
+        if shot.transition != "continue":
+            raise ValidationError("连续长镜头中后续片段必须接前段尾帧，不能切镜；请重新规划")
+        preceding_continuation(board, shot, settings)
+        if _text(shot.start_state) != _text(shots[index - 1].end_state):
+            raise ValidationError("后段起始状态必须与前段结束状态一致，请重新规划连续动作")

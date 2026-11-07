@@ -1,5 +1,5 @@
 import { useSession } from "../auth/use-session";
-import { ModelOperationTags, modelDetailsUrl } from "./model-presentation";
+import { formatParameterValues, ModelOperationTags, modelDetailsUrl } from "./model-presentation";
 import { brand } from "../../brand";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -334,9 +334,11 @@ function catalogLabel(aliasZh: string, aliasEn: string, name: string) {
 }
 
 function CreateModelForm({
+  registered,
   onCreated,
   onCancel,
 }: {
+  registered: ModelConfig[];
   onCreated: () => void;
   onCancel: () => void;
 }) {
@@ -354,6 +356,19 @@ function CreateModelForm({
   const model =
     provider?.models.find((item) => item.name === modelName) ??
     provider?.models[0];
+  const registeredKeys = new Set(
+    registered.map(
+      (item) => `${item.provider}\0${item.model_name}\0${item.capability}`,
+    ),
+  );
+  const pendingCapabilities =
+    provider && model
+      ? model.capabilities.filter(
+          (capability) =>
+            !registeredKeys.has(`${provider.id}\0${model.name}\0${capability}`),
+        )
+      : [];
+  const alreadyRegistered = Boolean(model && pendingCapabilities.length === 0);
   const create = useMutation({
     mutationFn: createModelConfig,
     onSuccess: async () => {
@@ -366,12 +381,12 @@ function CreateModelForm({
 
   async function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!provider || !model || model.capabilities.length === 0) {
+    if (!provider || !model || pendingCapabilities.length === 0) {
       return;
     }
     setFormError(null);
     try {
-      for (const capability of model.capabilities) {
+      for (const capability of pendingCapabilities) {
         const input: CreateModelConfigInput = {
           provider: provider.id,
           model_name: model.name,
@@ -386,7 +401,11 @@ function CreateModelForm({
       setModelName("");
       onCreated();
     } catch (error) {
-      setFormError(userFacingMessage(error));
+      setFormError(
+        isApiError(error) && error.code === "conflict" && error.message
+          ? error.message
+          : userFacingMessage(error),
+      );
     }
   }
 
@@ -460,6 +479,11 @@ function CreateModelForm({
         </Link>
       )}
       <ParameterChoices model={model} />
+      {alreadyRegistered ? (
+        <p className="text-sm text-danger" role="alert">
+          该模型已经登记，不必再次导入。
+        </p>
+      ) : null}
       {formError ? (
         <p className="text-sm text-danger" role="alert">
           {formError}
@@ -475,7 +499,7 @@ function CreateModelForm({
         </Button>
         <Button
           className="min-w-28"
-          disabled={create.isPending || !model}
+          disabled={create.isPending || !model || alreadyRegistered}
           type="submit"
         >
           {create.isPending && (
@@ -507,13 +531,7 @@ function ParameterChoices({
         {entries.map(([key, values]) => (
           <li key={key}>
             {PARAMETER_LABELS[key] ?? key}：
-            {values
-              .map((value) =>
-                key === "durations" && value === -1
-                  ? "智能时长"
-                  : String(value),
-              )
-              .join("、")}
+            {formatParameterValues(key, values)}
           </li>
         ))}
       </ul>
@@ -760,6 +778,7 @@ function CatalogTable({
             从已配置的供应商中选择模型和参数。只保存密钥名称，不保存密钥本身。
           </DialogDescription>
           <CreateModelForm
+            registered={items}
             onCreated={() => setCreateOpen(false)}
             onCancel={() => setCreateOpen(false)}
           />

@@ -76,6 +76,15 @@ class WanImageEditing(NativeOutpainting):
             data["mask_image_url"] = "data:image/png;base64," + base64.b64encode(mask).decode()
         elif mask is not None:
             raise ValidationError("指令编辑不接受蒙版")
+        if "strength" in parameters:
+            strength = parameters["strength"]
+            if (
+                operation != "image_to_image"
+                or type(strength) not in (int, float)
+                or not 0 <= strength <= 1
+            ):
+                raise ValidationError("编辑强度仅用于指令编辑，须在 0–1 之间")
+            options["strength"] = strength
         status, body = await self.transport._request(
             _origin(base_url) + "/api/v1/services/aigc/image2image/image-synthesis",
             api_key,

@@ -90,7 +90,7 @@ GET /auth/csrf 发放短期预认证 CSRF token/cookie；登录和修改请求�
 | GET P/text-completions/{id} | 无 | 200 同上。非成员或跨项目 404。不含密钥 |
 | GET /admin/model-catalog | 平台管理员 | 200 {items:[{id,alias_zh,alias_en,models:[{name,alias_zh,alias_en,capabilities,inputs,parameters}]}]}。inputs 为 text、image、video、audio 的子集，未声明时为空。只含 YAML 中声明了模型的端点，不含地址和密钥。非管理员 404 |
 | GET /admin/model-configs | 平台管理员 | 200 含 secret_ref 名称与 enabled。非管理员 404 |
-| POST /admin/model-configs | provider、model_name、capability、parameters_schema、limits、secret_ref；CSRF。不得含密钥，不能指定 config_version。端点已声明模型时，供应商必须等于端点名称，模型、能力和参数必须与目录一致 | 201。服务端分配版本 |
+| POST /admin/model-configs | provider、model_name、capability、parameters_schema、limits、secret_ref；CSRF。不得含密钥，不能指定 config_version。端点已声明模型时，供应商必须等于端点名称，模型、能力和参数必须与目录一致。同一供应商、模型名称和能力已有登记时拒绝再次导入 | 201。首次登记分配版本。重复导入 409 |
 | PATCH /admin/model-configs/{id} | {enabled:true\|false}；CSRF | 200。不能改已发布内容。停用时若它是当前指定，同一事务清除，恢复不会把该指定加回去。状态未变化时不新增审计 |
 | GET/PUT/DELETE /admin/model-assignments | PUT body 只有 model_config_id。能力必须与配置相同，且配置已启用 | 列表含全部能力，未指定的模型字段为空。非管理员 404。DELETE 204 |
 | GET/POST P/generation-tasks | POST: prompt,parameters,reference_asset_ids,kind（image 或 video，默认 image）；幂等键。不接受 model_config_id。图片 parameters 可为空，或只含 size（允许的宽x高）与 n（1–4），服务端使用 text_to_image。视频 parameters 只含 duration（5）和可选 size（1920*1080、1080*1920、1440*1440），服务端使用 text_to_video。reference_asset_ids 仍必须为空；ADR-026 通过 input_id 引用私有生成输入：image 执行 image_inpaint 且 parameters 为空、复用 text_to_image 指定；video 执行 image_to_video、复用 text_to_video 指定，duration 固定 5、resolution 来自 image-editor-options。仅当该视频模型在目录中声明可接收图片时接受首帧；wan3.0-video 以 media 首帧提交，Wan 2.x 图生视频模型继续使用 img_url。列表可用 kind 过滤 | 列表 / 202 GenerationTask。未指定或不支持的参数返回 422。请求立即返回，不在请求内调用供应商。视频提交结果不明时保持 submitting 且不得重发 |

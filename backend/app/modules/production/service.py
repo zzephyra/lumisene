@@ -351,6 +351,43 @@ class ProductionService:
                 if view.kind != "image":
                     raise ValidationError("环境参考必须为故事图片")
 
+    async def delete_many(self, uow, actor, project, story, ids):
+        """Remove production records only. Generated assets stay in the library."""
+        await self.plots.stories.projects.authorize_content_write(uow, actor, project)
+        await self.plots.stories.get(uow, actor, project, story)
+        unique = list(dict.fromkeys(ids))
+        rows = list(
+            await uow.session.scalars(
+                select(Production)
+                .where(
+                    Production.project_id == project,
+                    Production.story_id == story,
+                    Production.id.in_(unique),
+                )
+                .with_for_update()
+            )
+        )
+        if len(rows) != len(unique):
+            raise NotFoundError("有制作任务不存在或不属于当前故事")
+        active = set(
+            await uow.session.scalars(
+                select(ProductionRun.production_id).where(
+                    ProductionRun.project_id == project,
+                    ProductionRun.production_id.in_(unique),
+                    ProductionRun.status.in_(
+                        ("queued", "running", "submitting", "cancel_requested")
+                    ),
+                )
+            )
+        )
+        removed = [row for row in rows if row.id not in active]
+        if not removed:
+            raise ConflictError("正在生成的制作不能删除")
+        for row in removed:
+            await uow.session.delete(row)
+        await uow.commit()
+        return {"deleted": len(removed), "skipped": len(rows) - len(removed)}
+
     async def list_story(self, uow, actor, project, story):
         await self.plots.stories.get(uow, actor, project, story)
         rows = list(

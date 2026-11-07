@@ -58,15 +58,20 @@ async def _run() -> None:
             async with session_factory() as session:
                 await SettingsService(settings).publish_pending(session)
             await service.poll_outpaints()
-            task_ids = await service.queued_ids()
-            if not task_ids:
+            if not await _execute_queued(service, settings.image_worker_concurrency):
                 await asyncio.sleep(1)
-                continue
-            for task_id in task_ids:
-                await service.execute(task_id)
     finally:
         await engine.dispose()
         logger.info("image_generation_worker_stopped")
+
+
+async def _execute_queued(service, concurrency: int) -> bool:
+    task_ids = await service.queued_ids(limit=concurrency)
+    if not task_ids:
+        return False
+    # execute() claims atomically and uses a separate Session per task.
+    await asyncio.gather(*(service.execute(task_id) for task_id in task_ids))
+    return True
 
 
 async def _wait_for_bucket(storage: S3Storage) -> None:

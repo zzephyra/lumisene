@@ -33,9 +33,10 @@ import {
   type Impact,
   type Capability,
 } from "./api";
+import { PlanProgress } from "./plan-progress";
 import "./production.css";
-const STEPS = ["基础配置", "素材准备", "分镜规划", "确认生成"];
-const STEP_STARTS = [0, 2, 4, 5];
+const STEPS = ["剧情选择", "基础配置", "素材准备", "分镜规划", "确认生成"];
+const STEP_STARTS = [0, 1, 2, 4, 5];
 export function CreateProductionWizard({
   projectId,
   storyId,
@@ -98,6 +99,10 @@ export function CreateProductionWizard({
     initialized.current = p.id;
     setSettings(p.settings);
     setTitle(p.title);
+    const lastExecution = p.runs.find((r) => r.kind === "execution");
+    if (lastExecution?.status === "failed") {
+      setError(lastExecution.error || "上次制作失败，请检查镜头素材后重试");
+    }
     setStep(p.settings.wizard_step ?? 0);
     const raw = p.snapshot.selection;
     setSelections(
@@ -113,7 +118,7 @@ export function CreateProductionWizard({
             .map((c) => ({ chapter_id: String(c.id), scene_ids: null })),
     );
   }, [saved.data]);
-  const uiStep = step < 2 ? 0 : step < 4 ? 1 : step - 2;
+  const uiStep = step < 2 ? step : step < 4 ? 2 : step - 1;
   const board = boardDraft ?? production?.board;
   const shots = board?.scenes?.flatMap((s) => s.shots ?? []) ?? [],
     shot = shots.find((s) => s.id === selectedShot),
@@ -377,7 +382,7 @@ export function CreateProductionWizard({
         await persist();
         setStep(4);
       });
-    } else setStep(2);
+    } else setStep(step === 0 ? 1 : 2);
   }
   async function execute() {
     await task(async () => {
@@ -440,9 +445,7 @@ export function CreateProductionWizard({
             <Clapperboard size={20} />
             生成视频 · {storyTitle}
           </DialogTitle>
-          <DialogDescription>
-            从故事到成片，先规划，再确认生成。编辑内容自动保存。
-          </DialogDescription>
+          <DialogDescription>先规划，再生成 · 自动保存</DialogDescription>
         </header>
         <div className="production-compact-info">
           {storyTitle} · 目标 {settings.target_duration} 秒 · {shots.length}{" "}
@@ -482,7 +485,7 @@ export function CreateProductionWizard({
                 disabled={busy || !!running}
                 data-planning={planning && step === 4 ? "true" : undefined}
               >
-                {step <= 1 && (
+                {step === 0 && (
                   <>
                     <h2>选择要制作的剧情</h2>
                     <p className="text-muted">
@@ -616,7 +619,7 @@ export function CreateProductionWizard({
                     )}
                   </>
                 )}
-                {step <= 1 && (
+                {step === 0 && (
                   <>
                     {selections.length > 1 && (
                       <details>
@@ -663,6 +666,10 @@ export function CreateProductionWizard({
                         ))}
                       </details>
                     )}
+                  </>
+                )}
+                {step === 1 && (
+                  <>
                     <h2>设置视频规格</h2>
                     <SettingsForm value={settings} onChange={upstream} />
                   </>
@@ -788,17 +795,17 @@ export function CreateProductionWizard({
                         <p>
                           正在整理场景、镜头与时长。完成后会自动展示首次方案，可以离开页面后继续。
                         </p>
-                        {!shots.length && (
-                          <div
-                            className="production-plan-skeletons"
-                            aria-hidden="true"
-                          >
-                            {[0, 1, 2].map((i) => (
-                              <div className="production-skeleton" key={i} />
-                            ))}
-                          </div>
-                        )}
+                        <PlanProgress
+                          status={latestPlan.status}
+                          createdAt={latestPlan.created_at}
+                        />
                       </div>
+                    )}
+                    {latestPlan?.status === "succeeded" && (
+                      <PlanProgress
+                        status={latestPlan.status}
+                        createdAt={latestPlan.created_at}
+                      />
                     )}
                     {latestPlan?.status === "succeeded" &&
                       latestPlan.result &&
@@ -970,6 +977,21 @@ export function CreateProductionWizard({
             {error && (
               <div className="production-error-toast" role="alert">
                 <span>{error}</span>
+                {error.includes("首帧与人物参考图") && (
+                  <Button
+                    variant="outline"
+                    onClick={() => {
+                      upstream({ ...settings, character_consistency: "text" });
+                      setStep(0);
+                      setError("");
+                      setNotice(
+                        "已切换为文字重绘场景；不能保证与原照片完全同脸。请核对配置，保存后重新确认生成。",
+                      );
+                    }}
+                  >
+                    改用文字重绘场景
+                  </Button>
+                )}
                 <button
                   type="button"
                   aria-label="关闭错误提示"

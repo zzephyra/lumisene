@@ -19,7 +19,7 @@ Accepted — 2026-09-27。用户已确认。
 - `users` 增加仅由管理员命令设置的 `platform_admin`。项目 OWNER 不会因此成为平台管理员。接口不能修改这个标记。
 - 项目成员只读 `GET /api/v1/projects/{project_id}/models`。先按现有规则确认成员，非成员 404。响应只含已启用配置的 id、provider、model_name、capability、config_version、parameters_schema、limits。不含 secret_ref、密钥、未启用配置。
 - 管理接口挂在 `/api/v1/admin/model-configs`，与项目路由分开。每次请求用当前会话到 PostgreSQL 重查 `platform_admin`。非管理员返回 404，不使用 403，避免暴露管理面。变更请求继续校验 Origin 与 CSRF。
-- 创建只接受 provider、model_name、capability、parameters_schema、limits、secret_ref。secret_ref 必须是服务端已配置的密钥名称，请求体不得携带密钥明文。服务端为同一 provider、model_name、capability 分配递增的 config_version。已发布版本不可修改内容，只能停用。停用后成员列表立即不再返回。
+- 创建只接受 provider、model_name、capability、parameters_schema、limits、secret_ref。secret_ref 必须是服务端已配置的密钥名称，请求体不得携带密钥明文。同一 provider、model_name、capability 只能登记一次；再次导入返回 409，已有版本可以停用后重新启用。已发布版本不可修改内容。停用后成员列表立即不再返回。
 - capability 使用 text_generation、embedding、text_to_video、image_to_video，并增加 text_to_image，供已有图片生成入口以后接入。本阶段不调用这些能力。
 - 管理操作在同一事务写入 model_config_audits，记录操作者、配置 id、版本和动作，不记录密钥或 secret_ref。
 - 前端管理页只在服务端确认管理员后渲染。普通用户直接打开该地址得到与未知页面相同的结果。项目工作台不提供模型开关。

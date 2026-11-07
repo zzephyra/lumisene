@@ -35,7 +35,7 @@
 | assets.asset_purge_jobs | 一个资产一条清理任务。保存创建时的 deletion_policy 与 settings_revision。status 为 pending、failed、purged |
 | infrastructure.settings.system_settings | namespace + key 唯一，value JSONB，schema_version，revision，updated_at，updated_by。本地默认文件只补缺失键 |
 | generation.generation_outputs | project_id、task_id、asset_id、ordinal；UNIQUE(task_id,ordinal)，成功任务至少有一个 ready 输出 |
-| infrastructure.ai.model_configs | provider、model_name、capability、config_version、parameters_schema、limits、secret_ref、enabled；UNIQUE(provider,model_name,capability,config_version)，已发布内容不可改写，enabled 可以重新打开。capability 为 text_generation、embedding、text_to_video、image_to_video、text_to_image、speech_synthesis、speech_recognition。列表有上限 |
+| infrastructure.ai.model_configs | provider、model_name、capability、config_version、parameters_schema、limits、secret_ref、enabled；UNIQUE(provider,model_name,capability,config_version)，已发布内容不可改写，enabled 可以重新打开。同一 provider、model_name、capability 不允许再次导入。capability 为 text_generation、embedding、text_to_video、image_to_video、text_to_image、speech_synthesis、speech_recognition。列表有上限 |
 | infrastructure.ai.model_assignments | capability 主键、model_config_id、config_version、updated_by、updated_at。每项能力最多一个已启用且能力相同的模型。停用该配置时同一事务清除；恢复配置不会自动写回 |
 | infrastructure.ai.model_config_audits | actor_id、model_config_id、config_version、action(created/disabled/enabled/assigned/unassigned)、created_at；与配置变更同一事务，不记录密钥或 secret_ref |
 | infrastructure.ai.text_completions | project_id、actor_id、model_config_id、config_version、prompt(1–10000)、status(queued/running/succeeded/failed/canceled)、content?、error_code?、error_message?。一次显式文本调用，不是对话消息。供应商调用不得包在写入事务内 |

@@ -54,6 +54,25 @@ export async function change(
     throw new Error("制作响应无效");
   return result as Production;
 }
+export async function removeProductions(
+  project: string,
+  story: string,
+  ids: string[],
+): Promise<{ deleted: number; skipped: number }> {
+  const result = await apiRequest({
+    path: `${root(project, story)}/batch-delete`,
+    method: "POST",
+    body: { ids },
+    csrf: true,
+  });
+  if (
+    !isRecord(result) ||
+    typeof result.deleted !== "number" ||
+    typeof result.skipped !== "number"
+  )
+    throw new Error("删除响应无效");
+  return { deleted: result.deleted, skipped: result.skipped };
+}
 export const active = (status: string) =>
   ["queued", "running", "submitting", "cancel_requested"].includes(status);
 export const statusName = (status: string) =>
@@ -70,6 +89,9 @@ export function newShot(): Shot {
   return {
     id: crypto.randomUUID(),
     description: "新镜头",
+    transition: "auto",
+    start_state: "",
+    end_state: "",
     narrative_role: "action",
     dialogue: "",
     script_excerpt: "",
@@ -162,4 +184,38 @@ export function resolveSettings(
   value: Partial<Settings> | null | undefined,
 ): Settings {
   return { ...defaultSettings, ...(value ?? {}) };
+}
+
+export async function downloadVideo(
+  project: string,
+  asset: string,
+  title: string,
+) {
+  // Fetch through the authenticated API: CDN redirects cannot honor HTML download.
+  const response = await fetch(mediaUrl(project, asset) + "?download=true", {
+    credentials: "same-origin",
+  });
+  if (!response.ok) throw new Error("视频下载失败，请稍后重试");
+  const blob = await response.blob();
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download =
+    (title.replace(/[\\/:*?"<>|]/g, "_").slice(0, 120) || "视频") + ".mp4";
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
+}
+
+export function productionState(p: Production) {
+  if (p.runs.some((r) => active(r.status))) return "running";
+  // Child image/video runs do not override a failed orchestration.
+  const latest = p.runs.find((r) =>
+    ["execution", "export", "plan"].includes(r.kind),
+  );
+  if (latest?.status === "failed") return "failed";
+  if (p.runs.some((r) => r.kind === "export" && r.status === "succeeded"))
+    return "succeeded";
+  return "draft";
 }

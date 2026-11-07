@@ -6,15 +6,16 @@ worker restarts safe. Completed versions are adopted explicitly by this confirme
 """
 
 from datetime import UTC, datetime
-from uuid import UUID
 
 import structlog
 from sqlalchemy import select, text
 
 from app.core.errors import ApplicationError, ValidationError
 from app.infrastructure.db.session import UnitOfWork
+from app.modules.production.continuity import preceding_continuation, require_clip_frames
 from app.modules.production.media import ProductionMedia
 from app.modules.production.models import ProductionRun
+from app.modules.production.prompts import still_operation
 from app.modules.production.readiness import readiness
 from app.modules.production.schemas import Board, ExportInput, GenerateShot, SaveBoard
 
@@ -37,14 +38,16 @@ class ProductionExecution:
         if not check.allowed:
             raise ValidationError(check.message)
         shots = [s for c in board.scenes for s in c.shots]
+        scene_by_shot = {s.id: c for c in board.scenes for s in c.shots}
         if not shots or not all(s.confirmed for s in shots):
             raise ValidationError("请先采用并确认所有镜头")
         await service.validate(uow, actor, row, board)
+        await ProductionMedia(service).validate_continuation_versions(uow, actor, row, board)
         capabilities = {c.operation: c for c in await ProductionMedia(service).capabilities(uow)}
         clip_lengths = [
             value
             for capability in capabilities.values()
-            if capability.available and capability.operation.endswith("video")
+            if capability.available and capability.operation == "image_to_video"
             for value in capability.parameters.get("duration", [])
             if type(value) is int
         ]
@@ -62,32 +65,29 @@ class ProductionExecution:
         for shot in shots:
             if shot.selected_video_id:
                 continue
-            reference = (
-                shot.selected_image_id
-                or shot.reference_asset_id
-                or shot.reference_upload_id
-                or shot.character_image_id
-            )
-            needs_image = not reference and not capabilities["text_to_video"].available
-            capability = capabilities[
-                "image_to_video" if reference or needs_image else "text_to_video"
-            ]
-            if needs_image and not capabilities["text_to_image"].available:
-                raise ValidationError("当前视频模型需要首帧，但图片模型不可用，请先选择参考图")
+            # Identity/environment references are image-generation inputs, never video first frames.
+            predecessor = preceding_continuation(board, shot, row.settings)
+            needs_image = not shot.selected_image_id and predecessor is None
+            image_operation = still_operation(scene_by_shot[shot.id], shot, row.settings)
+            capability = capabilities["image_to_video"]
+            if needs_image and not capabilities[image_operation].available:
+                raise ValidationError(
+                    "需要先生成当前镜头的场景首帧："
+                    + (capabilities[image_operation].reason or "图片模型不可用")
+                )
             if not capability.available:
                 raise ValidationError(capability.reason or "视频模型不可用")
             durations = sorted(
-                value
-                for value in capability.parameters.get("duration", [])
-                if type(value) is int
+                value for value in capability.parameters.get("duration", []) if type(value) is int
             )
             duration = (
-                shot.generation_duration if shot.generation_duration in durations else None
+                shot.generation_duration
+                if shot.generation_duration in durations
+                and shot.generation_duration >= shot.duration
+                else None
             )
             if duration is None:
                 duration = next((value for value in durations if value >= shot.duration), None)
-            if duration is None and durations and shot.duration > durations[-1]:
-                duration = durations[-1]
             if duration is None:
                 raise ValidationError("镜头计划时长超过模型能力，请增加不同事件的镜头")
             parameters = {
@@ -111,14 +111,26 @@ class ProductionExecution:
                     "shot_id": str(shot.id),
                     "parameters": parameters,
                     "needs_image": needs_image,
-                    "image_model_config_id": str(capabilities["text_to_image"].model_config_id)
+                    "continuation_shot_id": str(predecessor.id) if predecessor else None,
+                    "image_operation": image_operation,
+                    "image_model_config_id": str(capabilities[image_operation].model_config_id)
                     if needs_image
                     else None,
                     "operation": capability.operation,
                     "model_config_id": str(capability.model_config_id),
                 }
             )
-        request.update({"tasks": tasks, "settings": row.settings, "board": row.board})
+        request.update(
+            {
+                "tasks": tasks,
+                "settings": row.settings,
+                "board": row.board,
+                "concurrency": {
+                    "image": service.images.settings.production_image_concurrency,
+                    "video": service.images.settings.production_video_concurrency,
+                },
+            }
+        )
         uow.session.add(
             ProductionRun(
                 project_id=project,
@@ -194,61 +206,94 @@ class ProductionExecution:
         runs = await service.runs(uow, row)
         board = Board.model_validate(row.board)
         shots = {str(s.id): s for c in board.scenes for s in c.shots}
-        outputs = {}
+        # Harvest every completed child before dispatching more work. Do not let a
+        # slow first shot hide independent completions or failures later in the board.
+        active = {"image": 0, "video": 0}
+        indexed = {r.idempotency_key: r for r in runs}
+        error = job.error
         for item in job.request["tasks"]:
             shot = shots[item["shot_id"]]
-            if item.get("needs_image") and not shot.selected_image_id:
-                image_key = f"{job.id}:{item['shot_id']}:image"
-                image_run = next((r for r in runs if r.idempotency_key == image_key), None)
-                if image_run is None:
-                    capabilities = await ProductionMedia(service).capabilities(uow)
-                    image_capability = next(
-                        c for c in capabilities if c.operation == "text_to_image"
-                    )
-                    if (
-                        not image_capability.available
-                        or str(image_capability.model_config_id) != item["image_model_config_id"]
-                    ):
-                        raise ValidationError("首帧模型配置已变更，请重新确认生成")
-                    await ProductionMedia(service).generate(
+            for kind in ("image", "video"):
+                key = f"{job.id}:{shot.id}:{kind}"
+                run = indexed.get(key)
+                if run is None:
+                    continue
+                state = await service.run_view(uow, job.actor_id, row, run)
+                if state.status in {"queued", "running", "submitting", "cancel_requested"}:
+                    active[kind] += 1
+                    continue
+                if state.status in {"failed", "canceled"}:
+                    error = error or state.error or "镜头生成失败，请检查失败详情后重试"
+                    continue
+                field = "selected_image_id" if kind == "image" else "selected_video_id"
+                if state.status != "succeeded" or getattr(shot, field):
+                    continue
+                try:
+                    if not state.output_asset_ids:
+                        raise ValidationError("生成任务完成但没有可用输出")
+                    asset_id = state.output_asset_ids[0]
+                    if kind == "image" and shot.character_image_id:
+                        await service.images.require_recomposed_scene(
+                            uow, project_id=row.project_id, asset_id=asset_id
+                        )
+                    if kind == "video":
+                        asset = await service.images.asset_for_download(
+                            uow, project_id=row.project_id, asset_id=asset_id
+                        )
+                        require_clip_frames(shot, asset.duration_ms)
+                    setattr(shot, field, asset_id)
+                    await service.save(
                         uow,
                         job.actor_id,
                         row.project_id,
                         row.id,
-                        shot.id,
-                        GenerateShot(expected_version=row.version, kind="image"),
-                        image_key,
+                        SaveBoard(expected_version=row.version, board=board),
                         executing=True,
                     )
-                    return
-                state = await service.run_view(uow, job.actor_id, row, image_run)
-                if state.status in {"failed", "canceled"}:
-                    raise ValidationError(state.error or "首帧生成失败，请重试镜头")
-                if state.status != "succeeded":
-                    await uow.commit()
-                    return
-                if not state.output_asset_ids:
-                    raise ValidationError("首帧完成但没有可用图片")
-                shot.selected_image_id = state.output_asset_ids[0]
-                await service.save(
-                    uow,
-                    job.actor_id,
-                    row.project_id,
-                    row.id,
-                    SaveBoard(expected_version=row.version, board=board),
-                    executing=True,
-                )
-            key = f"{job.id}:{item['shot_id']}:video"
-            run = next((r for r in runs if r.idempotency_key == key), None)
-            if run is None:
-                capabilities = await ProductionMedia(service).capabilities(uow)
-                current = next(
-                    (c for c in capabilities if c.operation == item.get("operation")), None
-                )
-                if item.get("model_config_id") and (
-                    not current
-                    or not current.available
-                    or str(current.model_config_id) != item["model_config_id"]
+                except ApplicationError as exc:
+                    error = error or exc.message
+        if error:
+            # Already submitted work may still incur cost. Drain and checkpoint it
+            # before allowing a retry; never submit descendants after a failure.
+            job.error = error[:300]
+            job.status = "running" if any(active.values()) else "failed"
+            job.updated_at = datetime.now(UTC)
+            await uow.commit()
+            return
+
+        limits = job.request.get("concurrency", {"image": 2, "video": 2})
+        capabilities = None
+        for item in job.request["tasks"]:
+            shot = shots[item["shot_id"]]
+            if shot.selected_video_id:
+                continue
+            predecessor_id = item.get("continuation_shot_id")
+            # Old requests can lack a stored dependency. Resolve with the same policy
+            # used at submission and by media generation, never infer from list order.
+            if "continuation_shot_id" not in item:
+                predecessor = preceding_continuation(board, shot, row.settings)
+                predecessor_id = str(predecessor.id) if predecessor else None
+            if predecessor_id and not shots[predecessor_id].selected_video_id:
+                continue
+            needs_image = item.get("needs_image") and not shot.selected_image_id
+            kind = "image" if needs_image else "video"
+            key = f"{job.id}:{shot.id}:{kind}"
+            if key in indexed or active[kind] >= limits[kind]:
+                continue
+            if capabilities is None:
+                capabilities = {
+                    c.operation: c for c in await ProductionMedia(service).capabilities(uow)
+                }
+            operation = (
+                item.get("image_operation", "text_to_image")
+                if kind == "image"
+                else item.get("operation")
+            )
+            model = item.get("image_model_config_id" if kind == "image" else "model_config_id")
+            current = capabilities.get(operation)
+            try:
+                if model and (
+                    not current or not current.available or str(current.model_config_id) != model
                 ):
                     raise ValidationError("生成模型配置已变更，请重新确认制作方案")
                 await ProductionMedia(service).generate(
@@ -256,46 +301,27 @@ class ProductionExecution:
                     job.actor_id,
                     row.project_id,
                     row.id,
-                    UUID(item["shot_id"]),
+                    shot.id,
                     GenerateShot(
-                        expected_version=row.version, kind="video", parameters=item["parameters"]
+                        expected_version=row.version,
+                        kind=kind,
+                        parameters={} if kind == "image" else item["parameters"],
                     ),
                     key,
                     executing=True,
                 )
-                return
-            state = await service.run_view(uow, job.actor_id, row, run)
-            if state.status in {"failed", "canceled"}:
-                job.status, job.error = "failed", state.error or "镜头生成失败，可在工作台重试"
-                # Retain successful preceding shots so restarting need not regenerate them.
-                for shot_id, asset in outputs.items():
-                    shots[shot_id].selected_video_id = asset
-                await service.save(
-                    uow,
-                    job.actor_id,
-                    row.project_id,
-                    row.id,
-                    SaveBoard(expected_version=row.version, board=board),
-                    executing=True,
-                )
-                return
-            if state.status != "succeeded":
+                active[kind] += 1
+            except ApplicationError as exc:
+                # Preserve the error and drain tasks already dispatched in this pass.
+                job.error = exc.message[:300]
+                job.status = "running" if any(active.values()) else "failed"
                 await uow.commit()
                 return
-            if not state.output_asset_ids:
-                raise ValidationError("生成任务完成但没有可用输出")
-            outputs[item["shot_id"]] = state.output_asset_ids[0]
-        for shot_id, asset in outputs.items():
-            shots[shot_id].selected_video_id = asset
-        if row.board != board.model_dump(mode="json"):
-            await service.save(
-                uow,
-                job.actor_id,
-                row.project_id,
-                row.id,
-                SaveBoard(expected_version=row.version, board=board),
-                executing=True,
-            )
+        if any(active.values()) or any(
+            not shots[item["shot_id"]].selected_video_id for item in job.request["tasks"]
+        ):
+            await uow.commit()
+            return
         if job.request.get("auto_export"):
             export_key = f"{job.id}:export"
             export = next(

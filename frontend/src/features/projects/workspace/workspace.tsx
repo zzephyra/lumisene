@@ -14,11 +14,9 @@ import {
 } from "react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
-  ArrowLeft,
   ArrowUpRight,
   BookOpen,
   Check,
-  CircleHelp,
   Clapperboard,
   Copy,
   Film,
@@ -115,7 +113,7 @@ export function Workspace({ project }: { project: Project }) {
   const [assetType, setAssetType] = useState("全部作品");
   const [assetSearch, setAssetSearch] = useState("");
   const [view, setView] = useState("grid");
-  const [dialog, setDialog] = useState<"help" | "draft" | "clear" | null>(null);
+  const [dialog, setDialog] = useState<"draft" | "clear" | null>(null);
   const [createOpen, setCreateOpen] = useState(false);
   const [copyStatus, setCopyStatus] = useState("");
   const navigate = useNavigate();
@@ -289,25 +287,6 @@ export function Workspace({ project }: { project: Project }) {
         </div>
         <div className="sidebar-scroll">
           <nav aria-label="工作区导航">{navItems()}</nav>
-          <div className="sidebar-bottom">
-            <div className="project-private" title="独立空间">
-              <ShieldCheck size={15} />
-              <span>独立空间</span>
-            </div>
-            <Button
-              variant="ghost"
-              className="sidebar-help"
-              title="使用帮助"
-              onClick={() => setDialog("help")}
-            >
-              <CircleHelp size={17} />
-              <span>使用帮助</span>
-            </Button>
-            <Link to="/projects" className="sidebar-back" title="管理空间">
-              <ArrowLeft size={16} />
-              <span>管理空间</span>
-            </Link>
-          </div>
         </div>
         <div className="sidebar-account">
           <AccountMenu sidebar>{spaceOptions}</AccountMenu>
@@ -531,22 +510,6 @@ export function Workspace({ project }: { project: Project }) {
           </DialogTitle>
           <DialogDescription>切换当前创作空间的工作页面</DialogDescription>
           <nav aria-label="移动工作区导航">{navItems()}</nav>
-          <div className="project-private" title="独立空间">
-            <ShieldCheck size={15} />
-            独立空间
-          </div>
-          <Button
-            variant="ghost"
-            onClick={() => {
-              setMobileOpen(false);
-              setDialog("help");
-            }}
-          >
-            使用帮助
-          </Button>
-          <Link to="/projects" onClick={() => setMobileOpen(false)}>
-            管理空间
-          </Link>
           <div className="sidebar-account">
             <AccountMenu sidebar>{spaceOptions}</AccountMenu>
           </div>
@@ -560,18 +523,12 @@ export function Workspace({ project }: { project: Project }) {
       >
         <DialogContent className="workspace-dialog">
           <DialogTitle className="text-xl">
-            {dialog === "help"
-              ? "你的创作工作区"
-              : dialog === "clear"
-                ? "开始新的需求草稿？"
-                : "创作需求预览"}
+            {dialog === "clear" ? "开始新的需求草稿？" : "创作需求预览"}
           </DialogTitle>
           <DialogDescription className="mt-3 text-muted">
-            {dialog === "help"
-              ? "创作页可与 Lumi 多轮对话，发送后自动保存到当前空间。识别到图片或视频创作需求时会提供方案，确认后进入生成页。未发送的输入不会保存，新对话不带入其他会话历史。"
-              : dialog === "clear"
-                ? "这将清空当前输入。尚未复制的内容将丢失，不会删除任何服务端对话。"
-                : `这是一份本地需求草稿，属于「${currentLabel}」，尚未发送给 AI，也未保存。`}
+            {dialog === "clear"
+              ? "这将清空当前输入。尚未复制的内容将丢失，不会删除任何服务端对话。"
+              : `这是一份本地需求草稿，属于「${currentLabel}」，尚未发送给 AI，也未保存。`}
           </DialogDescription>
           {dialog === "draft" && (
             <>
@@ -599,11 +556,6 @@ export function Workspace({ project }: { project: Project }) {
                 清空并新建
               </Button>
             </div>
-          )}
-          {dialog === "help" && (
-            <Button className="mt-6" onClick={() => setDialog(null)}>
-              <Check size={15} /> 知道了
-            </Button>
           )}
         </DialogContent>
       </Dialog>

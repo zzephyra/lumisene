@@ -37,7 +37,7 @@ class ProductionSettings(Strict):
     language: str = Field(default="中文", min_length=1, max_length=30)
     prefer_character_images: bool = True
     character_consistency: Literal["reference", "text"] = "reference"
-    scene_consistency: Literal["continuous", "independent"] = "continuous"
+    scene_consistency: Literal["continuous", "independent", "continuous_take"] = "continuous"
     target_shots: int | None = Field(default=None, ge=1, le=100)
     pacing: Literal["slow", "balanced", "fast"] = "balanced"
     camera_style: str = Field(default="克制、服务叙事", max_length=200)
@@ -71,6 +71,9 @@ class ProductionSource(Strict):
 
 
 class Shot(Strict):
+    transition: Literal["auto", "continue", "cut"] = "auto"
+    start_state: str = Field(default="", max_length=300)
+    end_state: str = Field(default="", max_length=300)
     id: UUID = Field(default_factory=uuid4)
     source_chapter_id: UUID | None = None
     source_scene_id: UUID | None = None
@@ -236,6 +239,15 @@ class SourceImpact(Strict):
     affected_shot_ids: list[UUID]
     removed_chapter_ids: list[UUID]
     has_changes: bool
+
+
+class DeleteProductions(Strict):
+    ids: list[UUID] = Field(min_length=1, max_length=100)
+
+
+class DeleteProductionsResult(Strict):
+    deleted: int = Field(ge=0)
+    skipped: int = Field(ge=0)
 
 
 class SyncSource(Strict):

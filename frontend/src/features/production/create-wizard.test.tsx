@@ -147,6 +147,10 @@ describe("AI 分镜反馈与载入", () => {
     mount("production");
     await screen.findByText("AI 正在分析剧情并规划分镜");
     expect(
+      screen.getByRole("progressbar", { name: "分镜规划进度" }),
+    ).toBeInTheDocument();
+    expect(screen.getByText("预计进度")).toBeInTheDocument();
+    expect(
       screen.getByRole("button", { name: "正在规划分镜…" }),
     ).toBeDisabled();
     expect(screen.queryByText("还没有分镜")).not.toBeInTheDocument();
@@ -186,4 +190,46 @@ it("确认生成不显示费用或点数，也不要求费用授权", async () =
   expect(
     screen.queryByRole("checkbox", { name: /知悉费用/ }),
   ).not.toBeInTheDocument();
+});
+
+it("恢复失败制作时展示编排错误，不掩盖为待生成", async () => {
+  const original = vi.mocked(read).getMockImplementation()!;
+  vi.mocked(read).mockImplementation(async (path, signal) => {
+    if (path.endsWith("/production"))
+      return {
+        ...production(),
+        runs: [
+          { id: "image", kind: "image", status: "succeeded" },
+          {
+            id: "execution",
+            kind: "execution",
+            status: "failed",
+            error: "场景首帧与人物参考图几乎相同，请更换首帧",
+          },
+        ],
+      } as never;
+    return original(path, signal);
+  });
+  mount("production");
+  expect(await screen.findByRole("alert")).toHaveTextContent("请更换首帧");
+  expect(change).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("button", { name: "改用文字重绘场景" }));
+  expect(await screen.findByText(/已切换为文字重绘场景/)).toBeInTheDocument();
+  expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  expect(
+    vi.mocked(change).mock.calls.some(([path]) => path.endsWith("/execute")),
+  ).toBe(false);
+});
+
+it("剧情与配置分步展示，前后切换保留选择", async () => {
+  mount();
+  await screen.findByText(/第一章/);
+  expect(screen.queryByText("设置视频规格")).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole("checkbox", { name: /第一章/ }));
+  fireEvent.click(screen.getByRole("button", { name: "下一步" }));
+  expect(await screen.findByText("设置视频规格")).toBeInTheDocument();
+  expect(screen.queryByText("选择要制作的剧情")).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "上一步" }));
+  expect(screen.getByRole("checkbox", { name: /第一章/ })).toBeChecked();
+  expect(screen.queryByText("设置视频规格")).not.toBeInTheDocument();
 });

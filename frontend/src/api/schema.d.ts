@@ -294,6 +294,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/projects/{project_id}/stories/{story_id}/productions/batch-delete": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Batch Delete */
+        post: operations["batch_delete_api_v1_projects__project_id__stories__story_id__productions_batch_delete_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/projects/{project_id}/stories/{story_id}/productions": {
         parameters: {
             query?: never;
@@ -3110,6 +3127,18 @@ export interface components {
             /** Csrf Token */
             csrf_token: string;
         };
+        /** DeleteProductions */
+        DeleteProductions: {
+            /** Ids */
+            ids: string[];
+        };
+        /** DeleteProductionsResult */
+        DeleteProductionsResult: {
+            /** Deleted */
+            deleted: number;
+            /** Skipped */
+            skipped: number;
+        };
         /** DisableModelConfigRequest */
         DisableModelConfigRequest: {
             /** Enabled */
@@ -3793,7 +3822,7 @@ export interface components {
              * @default continuous
              * @enum {string}
              */
-            scene_consistency: "continuous" | "independent";
+            scene_consistency: "continuous" | "independent" | "continuous_take";
             /** Target Shots */
             target_shots?: number | null;
             /**
@@ -4524,6 +4553,22 @@ export interface components {
         };
         /** Shot */
         Shot: {
+            /**
+             * Transition
+             * @default auto
+             * @enum {string}
+             */
+            transition: "auto" | "continue" | "cut";
+            /**
+             * Start State
+             * @default
+             */
+            start_state: string;
+            /**
+             * End State
+             * @default
+             */
+            end_state: string;
             /**
              * Id
              * Format: uuid
@@ -5676,6 +5721,42 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ProductionView"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    batch_delete_api_v1_projects__project_id__stories__story_id__productions_batch_delete_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+                story_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DeleteProductions"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeleteProductionsResult"];
                 };
             };
             /** @description Validation Error */
@@ -8874,7 +8955,9 @@ export interface operations {
     };
     read_asset_content_api_v1_projects__project_id__assets__asset_id__content_get: {
         parameters: {
-            query?: never;
+            query?: {
+                download?: boolean;
+            };
             header?: {
                 Range?: string | null;
             };

@@ -72,7 +72,7 @@ def test_schema_rejects_overlap_and_source_overrun():
         Composition.model_validate(doc)
 
 
-async def sample(path: Path):
+async def sample(path: Path, duration: int = 3):
     await command(
         "ffmpeg",
         "-v",
@@ -81,13 +81,14 @@ async def sample(path: Path):
         "-f",
         "lavfi",
         "-i",
-        "color=c=red:s=320x240:r=30:d=1[r];color=c=blue:s=320x240:r=30:d=2[b];[r][b]concat=n=2:v=1:a=0",
+        "color=c=red:s=320x240:r=30:d=1[r];"
+        f"color=c=blue:s=320x240:r=30:d={duration - 1}[b];[r][b]concat=n=2:v=1:a=0",
         "-f",
         "lavfi",
         "-i",
         "sine=frequency=440:sample_rate=48000",
         "-t",
-        "3",
+        str(duration),
         "-c:v",
         "libx264",
         "-pix_fmt",

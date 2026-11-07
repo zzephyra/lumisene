@@ -47,9 +47,16 @@ def plan_prompt(
         '"action":"动作","emotion":"情绪","environment":"环境","duration":1,'
         '"prompt":"不超过800字符的完整视频描述"}]}]}。'
         + _clip_budget(settings or {}, max_clip)
+        + _take_policy(settings or {})
         + "先按剧本顺序提取不同事件，再为每个事件设计镜头，最后才分配时长。"
-        "每个镜头必须写出相对上一镜变化的动作，以及它如何把剧情推进到下一镜。"
+        "每个镜头必须写出相对上一镜变化的动作；衔接下一镜的叙事说明写入description，不要另加progression_to_next等字段。"
         "同一地点可以再次出现，但事件、动作或人物状态必须不同。"
+        "长动作超过单次上限时拆成按时间推进的动作阶段，保留在同一个场景内，"
+        "transition=continue 表示接前镜真实尾帧：人物、来源场景UUID、"
+        "environment、framing、angle保持一致。"
+        "改变地点、时间、人物或机位用transition=cut，场景第一镜必须cut。"
+        "每镜写start_state与end_state描述动作起止姿态和道具位置，后一镜从前镜结束状态继续，"
+        "不要重新表演已经完成的动作。镜头只安排一个主要动作，不塞入整段剧情。"
         "禁止复制相同画面、站位或动作来凑目标时长。最多100镜头。duration 只是占位。"
         "不要生成媒体ID、confirmed或采用版本字段。"
         "每个镜头必须包含 source_chapter_id 和 source_scene_id，来自选定资料；"
@@ -61,6 +68,21 @@ def plan_prompt(
         "场景 source_chapter_ids 引用章节；visual_style 使用制作设置。"
         "不得改变关键事件顺序或人物关系。严格/平衡/精简策略以 settings.retention 为准。"
         "\n用户要求：" + instruction + "\n资料：" + context
+    )
+
+
+def _take_policy(settings: dict) -> str:
+    if settings.get("scene_consistency") != "continuous_take":
+        return ""
+    return (
+        "本次为连续长镜头，以下要求优先于一般剪辑规则：只能输出一个场景，"
+        "选择原文中一个可连续拍摄的事件，不要把多个章节压缩为不同地点的蒙太奇。"
+        "adaptation_summary明确说明本次选取的事件以及未覆盖的剧情。"
+        "将该事件按模型时长上限拆为顺序动作阶段；第一段transition=cut，后续全部continue。"
+        "所有片段source_scene_id、人物列表、environment、framing、angle完全相同，"
+        "保持同一地点、时间、服装和机位，不换场、不闪回、不增加或移除人物。"
+        "每段必须填写start_state和end_state，后段start_state逐字复制前段end_state。"
+        "后段只推进新动作，不重复走入画面或重新拿起已经拿着的物品。"
     )
 
 
@@ -87,6 +109,16 @@ def validate_plan(content: str) -> Board:
     if isinstance(data, dict):
         for scene in data.get("scenes", []):
             for shot in scene.get("shots", []):
+                # Legacy planner adds this explanatory field in response to the
+                # narrative-progression instruction. Preserve it as prose, not a
+                # transition command; all other unknown fields remain forbidden.
+                if "progression_to_next" in shot:
+                    progression = shot.pop("progression_to_next")
+                    description = shot.get("description", "")
+                    if not isinstance(progression, str) or not isinstance(description, str):
+                        raise ValueError("镜头衔接说明必须是字符串")
+                    if progression.strip():
+                        shot["description"] = description + "\n衔接说明：" + progression.strip()
                 dialogue = shot.get("dialogue")
                 if isinstance(dialogue, list):
                     lines = []
@@ -125,36 +157,120 @@ def validate_plan(content: str) -> Board:
     return board
 
 
-def shot_prompt(board: Board, scene, shot, characters: list[dict]) -> str:
+def continuity_frame(scene, shot, settings: dict):
+    """Only reuse a preceding scene frame with the same cast and identity reference."""
+    if (
+        settings.get("character_consistency") == "text"
+        or settings.get("scene_consistency", "continuous") != "continuous"
+        or not shot.character_image_id
+        or shot.reference_asset_id
+        or shot.reference_upload_id
+    ):
+        return None
+    index = next(i for i, item in enumerate(scene.shots) if item.id == shot.id)
+    if not index:
+        return None
+    previous = scene.shots[index - 1]
+    if (
+        previous.character_image_id == shot.character_image_id
+        and set(previous.character_ids) == set(shot.character_ids)
+        and previous.source_scene_id == shot.source_scene_id
+        and previous.environment == shot.environment
+    ):
+        return previous.selected_image_id
+    return None
+
+
+def appearance_prose(value) -> str:
+    """Flatten stored appearance into text. JSON objects are not an image instruction."""
+    if isinstance(value, str):
+        return value.strip()
+    if isinstance(value, dict):
+        parts = [appearance_prose(item) for item in value.values()]
+    elif isinstance(value, list):
+        parts = [appearance_prose(item) for item in value]
+    else:
+        return ""
+    return "，".join(part for part in parts if part)
+
+
+def still_operation(scene, shot, settings) -> str:
+    """A portrait is identity text, not the picture being edited into a new scene."""
+    referenced = shot.reference_asset_id or shot.reference_upload_id
+    if referenced or continuity_frame(scene, shot, settings):
+        return "image_to_image"
+    return "text_to_image"
+
+
+def shot_image_prompt(board: Board, scene, shot, characters: list[dict], settings: dict) -> str:
+    """A scene-specific still, not a video action sequence or a repeated portrait."""
+    if settings.get("character_consistency") == "text":
+        shot = shot.model_copy(update={"character_image_id": None, "reference_character_id": None})
     matching = [c for c in characters if c["id"] in {str(i) for i in shot.character_ids}]
     identities = ";".join(
-        c["name"] + ":" + json.dumps(c.get("profile", {}).get("appearance", {}), ensure_ascii=False)
+        c["name"] + "：" + appearance_prose(c.get("profile", {}).get("appearance", {}))
         for c in matching
     )
-    ordered = [s for scene in board.scenes for s in scene.shots]
-    index = next(i for i, value in enumerate(ordered) if value.id == shot.id)
-    previous = ordered[index - 1] if index else None
-    following = ordered[index + 1] if index + 1 < len(ordered) else None
-    before = (previous.action or previous.description)[:50] if previous else "开场"
-    after = (following.action or following.description)[:50] if following else "收尾"
-    value = "\n".join(
+    index = next(i for i, item in enumerate(scene.shots) if item.id == shot.id)
+    previous = scene.shots[index - 1] if index else None
+    continuous = settings.get("scene_consistency", "continuous") == "continuous"
+    same_scene = continuity_frame(scene, shot, settings)
+    if same_scene:
+        instruction = "参考图是同场景前镜首帧：保持人物身份和布景，按本镜机位重新构图。"
+    else:
+        instruction = "生成当前场景的完整电影首帧，参考图如有仅用于环境与视觉风格。"
+    lines = [
+        instruction,
+        "只绘制动作开始前的一个瞬间，不要拼贴、叠影、字幕或连续动作。",
+        "地点：" + (scene.title + "，" + scene.description)[:110],
+        "环境与时间：" + (scene.setting + "，" + scene.time_of_day + "，" + shot.environment)[:90],
+        "人物起始姿态与道具：" + (shot.start_state or shot.description or shot.action)[:140],
+        "构图与机位：" + (shot.framing + "，" + shot.angle)[:70],
+        "画面人物：" + "、".join(c["name"] for c in matching)[:80],
+        "人物外貌与服装：" + identities[:170],
+        "画幅：" + settings.get("aspect_ratio", "9:16"),
+        "美术风格：" + board.visual_style[:60],
+    ]
+    if continuous and previous:
+        lines.append("保持同场景光照和服装，不重复前镜动作。")
+    essential = "\n".join(lines)
+    # Never append a whole video action sequence to a still-image editing request.
+    # Legacy shots without a structured start state can retain a short visual hint.
+    if shot.prompt.strip() and not shot.start_state:
+        essential += "\n补充（提取静态视觉信息）：" + shot.prompt.strip()[:100]
+    return essential[:800]
+
+
+def shot_prompt(board: Board, scene, shot, characters: list[dict], *, continuing=False) -> str:
+    """Reserve room for continuity instructions even when the user supplied a prompt."""
+    matching = [c for c in characters if c["id"] in {str(i) for i in shot.character_ids}]
+    identities = ";".join(
+        c["name"] + "：" + appearance_prose(c.get("profile", {}).get("appearance", {}))
+        for c in matching
+    )
+    directive = (
+        "输入首帧是前段视频实际保留的最后一帧。直接从此姿态和道具位置继续动作，"
+        "保持运动方向、人物、服装、光照与机位；不倒放、不重新入场、不重复前段动作，不切镜。"
+        if continuing
+        else "从当前镜头首帧自然开始，只表现本镜事件，不重置为人物肖像，不额外切换场景。"
+    )
+    details = "\n".join(
         [
-            "本镜要表现：" + (shot.description or shot.action)[:120],
-            "相对上一镜的变化：" + (shot.action or shot.description)[:80],
-            "上一镜结束状态：" + before,
-            "下一镜需要接上：" + after,
-            "场景环境："
-            + (scene.description + " " + scene.time_of_day + " " + shot.environment)[:90],
-            "人物身份与形象：" + identities[:180],
-            "镜头构图：" + (shot.framing + "，" + shot.angle + "，" + shot.movement)[:70],
-            "人物状态：" + shot.emotion[:40],
-            "画面风格：" + board.visual_style[:40],
-            "保持人物五官、服装和手中物品连续。不要重复上一镜已经完成的站立或观望。",
+            "本镜动作：" + (shot.action or shot.description)[:120],
+            "起点：" + shot.start_state[:60],
+            "终点：" + shot.end_state[:60],
+            "环境：" + (scene.title + "，" + scene.description + "，" + shot.environment)[:80],
+            "人物：" + identities[:100],
+            "摄影：" + (shot.framing + "，" + shot.angle + "，" + shot.movement)[:50],
+            "风格：" + board.visual_style[:40],
         ]
     )
-    if len(value) > 800:
-        raise ValidationError("组合描述超过视频模型限制，请精简镜头与人物描述")
-    return value
+    # Reserve action/state/identity context before optional wording (provider limit: 800).
+    prefix = directive + "\n" + details + "\n"
+    custom = shot.prompt.strip()
+    if custom:
+        prefix += "本镜描述：" + custom[: max(0, 800 - len(prefix) - 6)]
+    return prefix[:800]
 
 
 def validate_origins(board: Board, snapshot: dict) -> None:

@@ -1096,6 +1096,69 @@
         }
       }
     },
+    "/api/v1/projects/{project_id}/stories/{story_id}/productions/batch-delete": {
+      "post": {
+        "tags": [
+          "story-productions"
+        ],
+        "summary": "Batch Delete",
+        "operationId": "batch_delete_api_v1_projects__project_id__stories__story_id__productions_batch_delete_post",
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Project Id"
+            }
+          },
+          {
+            "name": "story_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Story Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DeleteProductions"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeleteProductionsResult"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/projects/{project_id}/stories/{story_id}/productions": {
       "get": {
         "tags": [
@@ -7152,6 +7215,16 @@
             }
           },
           {
+            "name": "download",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false,
+              "title": "Download"
+            }
+          },
+          {
             "name": "Range",
             "in": "header",
             "required": false,
@@ -12020,6 +12093,47 @@
         ],
         "title": "CsrfTokenResponse"
       },
+      "DeleteProductions": {
+        "properties": {
+          "ids": {
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "type": "array",
+            "maxItems": 100,
+            "minItems": 1,
+            "title": "Ids"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "ids"
+        ],
+        "title": "DeleteProductions"
+      },
+      "DeleteProductionsResult": {
+        "properties": {
+          "deleted": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Deleted"
+          },
+          "skipped": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Skipped"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "deleted",
+          "skipped"
+        ],
+        "title": "DeleteProductionsResult"
+      },
       "DisableModelConfigRequest": {
         "properties": {
           "enabled": {
@@ -13713,7 +13827,8 @@
             "type": "string",
             "enum": [
               "continuous",
-              "independent"
+              "independent",
+              "continuous_take"
             ],
             "title": "Scene Consistency",
             "default": "continuous"
@@ -15340,6 +15455,28 @@
       },
       "Shot": {
         "properties": {
+          "transition": {
+            "type": "string",
+            "enum": [
+              "auto",
+              "continue",
+              "cut"
+            ],
+            "title": "Transition",
+            "default": "auto"
+          },
+          "start_state": {
+            "type": "string",
+            "maxLength": 300,
+            "title": "Start State",
+            "default": ""
+          },
+          "end_state": {
+            "type": "string",
+            "maxLength": 300,
+            "title": "End State",
+            "default": ""
+          },
           "id": {
             "type": "string",
             "format": "uuid",

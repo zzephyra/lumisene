@@ -156,6 +156,10 @@ class Settings(BaseSettings):
     qiniu_upload_token_ttl_seconds: int = Field(default=3600, gt=0, le=7200)
     redis_url: str = "redis://localhost:6379/0"
     system_defaults_file: str = ""
+    production_image_concurrency: int = Field(default=2, ge=1, le=8)
+    production_video_concurrency: int = Field(default=2, ge=1, le=8)
+    image_worker_concurrency: int = Field(default=2, ge=1, le=8)
+
     image_max_size: int = Field(default=20 * 1024 * 1024, gt=0)
     video_max_size: int = Field(default=512 * 1024 * 1024, gt=0)
     file_max_size: int = Field(default=50 * 1024 * 1024, gt=0)

@@ -81,3 +81,30 @@ def test_result_list():
             base_url="https://example.test", api_key="test", task_id="wan-1"
         )
     ) == ("succeeded", (image, "image/png"))
+
+
+def test_scene_edit_strength_is_sent_and_validated():
+    from app.modules.generation.service import _parameters
+
+    calls = []
+
+    class Transport:
+        async def _request(self, *args):
+            calls.append(args)
+            return 200, {"output": {"task_id": "scene-test"}}
+
+    image = png(Image.new("RGB", (512, 512), "white"))
+    asyncio.run(
+        WanImageEditing(Transport()).submit(
+            base_url="https://example.test",
+            api_key="test",
+            image=image,
+            parameters=_parameters({"strength": 0.85}),
+            operation="image_to_image",
+            prompt="替换背景为室内书房",
+        )
+    )
+    assert calls[0][2]["parameters"]["strength"] == 0.85
+    for value in [True, -1, 1.1, "0.85", float("inf")]:
+        with pytest.raises(ValidationError):
+            _parameters({"strength": value})

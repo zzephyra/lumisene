@@ -21,6 +21,8 @@ from app.modules.production.planning import ProductionPlanning
 from app.modules.production.schemas import (
     CapabilityView,
     CreateProduction,
+    DeleteProductions,
+    DeleteProductionsResult,
     ExecuteProduction,
     ExportInput,
     GenerateShot,
@@ -285,6 +287,20 @@ story_router = APIRouter(
     tags=["story-productions"],
     dependencies=[Depends(require_story_scope)],
 )
+
+
+@story_router.post("/batch-delete", response_model=DeleteProductionsResult)
+async def batch_delete(
+    project_id: UUID,
+    story_id: UUID,
+    payload: DeleteProductions,
+    uow: UowDep,
+    principal: MutationDep,
+    service: Service,
+):
+    return await service.delete_many(
+        uow, principal.user_id, project_id, story_id, payload.ids
+    )
 
 
 @story_router.get("", response_model=list[ProductionView])

@@ -28,6 +28,23 @@ export function operationLabels(model: ProviderModelOption): string[] {
   return tags;
 }
 
+export function formatParameterValues(key: string, values: readonly unknown[]): string {
+  if (key === "duration" || key === "durations") {
+    const smart = values.includes(-1);
+    const seconds = [...new Set(values.filter((value): value is number => typeof value === "number" && value > 0))].sort(
+      (left, right) => left - right,
+    );
+    const range =
+      seconds.length === 0
+        ? []
+        : seconds.length === 1
+          ? [`${seconds[0]} 秒`]
+          : [`最短 ${seconds[0]} 秒`, `最长 ${seconds[seconds.length - 1]} 秒`];
+    return [...(smart ? ["智能时长"] : []), ...range].join("、");
+  }
+  return values.map((value) => (value === "adaptive" ? "自适应" : String(value))).join("、");
+}
+
 export function ModelOperationTags({ model }: { model: ProviderModelOption }) {
   return (
     <>

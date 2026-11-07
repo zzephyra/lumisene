@@ -14,7 +14,7 @@ import {
 } from "./api";
 import { useAdminItems } from "./model-admin-page";
 
-import { ModelOperationTags, operationLabels } from "./model-presentation";
+import { formatParameterValues, ModelOperationTags, operationLabels } from "./model-presentation";
 
 const labels: Record<string, string> = {
   text: "文本",
@@ -61,7 +61,9 @@ function ConfigValues({ values }: { values: Record<string, unknown> }) {
           <dt>{labels[key] ?? key}</dt>
           <dd>
             {Array.isArray(value)
-              ? value.join("、")
+              ? key === "duration" || key === "durations"
+                ? formatParameterValues(key, value)
+                : value.join("、")
               : typeof value === "object"
                 ? JSON.stringify(value)
                 : String(value)}
@@ -203,17 +205,17 @@ export function ModelDetailsScreen() {
             {Object.entries(model?.parameters ?? {}).map(([key, values]) => (
               <div className="admin-detail-parameter" key={key}>
                 <h3>{labels[key] ?? key}</h3>
-                <div className="admin-detail-tags">
-                  {values.map((value) => (
-                    <span className="admin-operation-tag" key={value}>
-                      {value === -1
-                        ? "智能时长"
-                        : value === "adaptive"
-                          ? "自适应"
-                          : `${value}${key.startsWith("duration") ? " 秒" : ""}`}
-                    </span>
-                  ))}
-                </div>
+                {key === "duration" || key === "durations" ? (
+                  <p className="admin-helper">{formatParameterValues(key, values)}</p>
+                ) : (
+                  <div className="admin-detail-tags">
+                    {values.map((value) => (
+                      <span className="admin-operation-tag" key={value}>
+                        {value === "adaptive" ? "自适应" : String(value)}
+                      </span>
+                    ))}
+                  </div>
+                )}
               </div>
             ))}
             {!Object.keys(model?.parameters ?? {}).length && (

@@ -760,3 +760,7 @@ ADR-049：V2 本轮实施 Phase 1–4：剧本内章节范围向导、目标时�
 依据 [ADR-050](docs/adr/050-story-video-flow.md)，对外将剧本创作容器称为故事。视频制作入口、草稿与成片归属于故事；旧制作链接按已存 story_id 映射。六步向导复用 Production 和既有异步媒体服务，执行请求在明确确认后提交，不能伪造音频能力或计费数据。
 
 视频制作主流程当前不启用点数、估价和费用确认门槛，按 [ADR-052](docs/adr/052-defer-production-billing.md) 执行；保留权限、版本、镜头确认和媒体校验。
+
+视频分段衔接按 [ADR-053](docs/adr/053-video-segment-continuity.md) 执行：同场景连续镜头通过授权生成服务提取前镜实际保留尾帧，经既有生成输入链路提交；跨场景显式切镜。保持现有模块与任务状态边界。
+
+制作流程按镜头依赖进行有界并发调度，独立场景并发、尾帧续接串行；沿用现有任务与 Worker，见 [ADR-054](docs/adr/054-production-dependency-scheduling.md)。

@@ -10,6 +10,7 @@ import { assignModel, clearModelAssignment, createModelConfig, disableModelConfi
 import { ASSIGNMENT_TOAST_MS, AssignmentScreen, CatalogScreen, ModelAdminPage } from "./model-admin-page";
 
 import { ModelDetailsScreen } from "./model-details-page";
+import { formatParameterValues } from "./model-presentation";
 import { AdminOverview, AdminModuleScreen } from "./admin-overview";
 
 vi.mock("./api", () => ({
@@ -197,6 +198,55 @@ describe("model admin page", () => {
       secret_ref: "qianwen",
     });
     expect(vi.mocked(createModelConfig).mock.calls[1][0].capability).toBe("embedding");
+  });
+
+  it("不会再次导入已经登记的模型", async () => {
+    vi.mocked(listModelConfigs).mockResolvedValue([
+      {
+        id: "config-1",
+        provider: "qianwen",
+        model_name: "qwen-plus",
+        capability: "text_generation",
+        config_version: 1,
+        parameters_schema: {},
+        limits: {},
+        secret_ref: "qianwen",
+        enabled: true,
+      },
+      {
+        id: "config-2",
+        provider: "qianwen",
+        model_name: "qwen-plus",
+        capability: "embedding",
+        config_version: 1,
+        parameters_schema: {},
+        limits: {},
+        secret_ref: "qianwen",
+        enabled: true,
+      },
+    ]);
+    vi.mocked(listModelCatalog).mockResolvedValue([
+      {
+        id: "qianwen",
+        alias_zh: "千问",
+        alias_en: "Qianwen",
+        models: [
+          {
+            name: "qwen-plus",
+            alias_zh: "千问 Plus",
+            alias_en: "Qwen Plus",
+            capabilities: ["text_generation", "embedding"],
+            inputs: [],
+            parameters: {},
+          },
+        ],
+      },
+    ]);
+    renderPage("/admin/models");
+    await userEvent.click(await screen.findByRole("button", { name: "登记模型" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("该模型已经登记");
+    expect(screen.getByRole("button", { name: "确认登记" })).toBeDisabled();
+    expect(createModelConfig).not.toHaveBeenCalled();
   });
 
   it("disables a published config from the server list", async () => {
@@ -521,6 +571,13 @@ describe("model admin page", () => {
     expect(screen.getByRole("dialog", { name: "管理导航" })).toBeInTheDocument();
     await userEvent.keyboard("{Escape}");
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+
+  it("时长只显示最短和最长", () => {
+    expect(formatParameterValues("durations", [-1, 2, 3, 15, 30])).toBe(
+      "智能时长、最短 2 秒、最长 30 秒",
+    );
+    expect(formatParameterValues("durations", [5])).toBe("5 秒");
   });
 
 });

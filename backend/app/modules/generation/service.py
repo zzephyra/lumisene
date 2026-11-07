@@ -150,6 +150,8 @@ class ImageGenerationService:
                     raise ValidationError("局部重绘不支持额外生成参数")
 
         else:
+            if "strength" in safe_parameters:
+                raise ValidationError("编辑强度仅支持参考图指令编辑")
             config = await require_assigned(uow.session, "text_to_image")
         if source and config.model_name == "wanx2.1-imageedit":
             if len(cleaned) > 800:
@@ -345,6 +347,62 @@ class ImageGenerationService:
         if asset.storage_provider == "s3" and getattr(storage, "provider_name", None) == "qiniu":
             storage = S3Storage(self.settings)
         return await storage.get_object(object_key=asset.object_key)
+
+    async def require_recomposed_scene(self, uow, *, project_id, asset_id):
+        """Reject near-unchanged reference edits, not a semantic scene-quality score."""
+        task = await uow.session.scalar(
+            select(GenerationTask)
+            .join(GenerationOutput, GenerationOutput.task_id == GenerationTask.id)
+            .where(
+                GenerationOutput.project_id == project_id,
+                GenerationOutput.asset_id == asset_id,
+                GenerationTask.project_id == project_id,
+            )
+        )
+        if (
+            not task
+            or not task.input_id
+            or task.request_snapshot.get("operation") != "image_to_image"
+        ):
+            return
+        source = await require_input(uow.session, project_id, task.input_id, inpaint=False)
+        original = await self.storage.get_object(object_key=source.image_key)
+        generated = await self.reference_image_bytes(uow, project_id=project_id, asset_id=asset_id)
+        if await asyncio.to_thread(scene_edit_unchanged, original, generated):
+            raise ValidationError(
+                "场景首帧与人物参考图几乎相同，尚未完成换场景，已停止生成视频。"
+                "请重新生成或上传符合分镜的场景首帧，再采用并重试。"
+            )
+
+    async def video_frame_for_reference(self, uow, *, project_id, asset_id, frame: int):
+        """Project-scoped, bounded extraction; do not pass storage URLs to FFmpeg."""
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+
+        from app.infrastructure.media.render import extract_frame
+        from app.infrastructure.storage.objects import S3Storage
+
+        asset = await self.asset_for_download(uow, project_id=project_id, asset_id=asset_id)
+        if asset.kind != "VIDEO" or asset.size_bytes > self.settings.video_max_size:
+            raise ValidationError("续接素材必须是大小限制内的视频")
+        storage = self.storage
+        if asset.storage_provider == "s3" and getattr(storage, "provider_name", None) == "qiniu":
+            storage = S3Storage(self.settings)
+        try:
+            content = await storage.get_object(object_key=asset.object_key)
+            if len(content) > self.settings.video_max_size:
+                raise ValidationError("续接视频过大")
+            with TemporaryDirectory(prefix="lumi-continuity-") as directory:
+                path = Path(directory) / "source.mp4"
+                await asyncio.to_thread(path.write_bytes, content)
+                return await extract_frame(path, frame)
+        except (OSError, ValueError, RuntimeError) as exc:
+            logger.warning(
+                "continuation_frame_failed", asset_id=str(asset_id), error_type=type(exc).__name__
+            )
+            raise ValidationError(
+                "无法读取前镜视频的衔接帧，请检查存储可用性和视频完整性后重试"
+            ) from exc
 
     async def asset_for_member(
         self,
@@ -917,9 +975,14 @@ _IMAGE_SIZES = frozenset(
 
 def _parameters(value: dict) -> dict:
     cleaned = json_object(value, label="Parameters")
-    if set(cleaned) - {"size", "n"}:
+    if set(cleaned) - {"size", "n", "strength"}:
         raise ValidationError("Parameters are not supported for this model")
     result: dict = {}
+    if "strength" in cleaned:
+        strength = cleaned["strength"]
+        if type(strength) not in (int, float) or not 0 <= strength <= 1:
+            raise ValidationError("编辑强度须在 0–1 之间")
+        result["strength"] = strength
     if "n" in cleaned:
         count = cleaned["n"]
         if isinstance(count, bool) or not isinstance(count, int) or not 1 <= count <= 4:
@@ -982,3 +1045,15 @@ async def _get(session: AsyncSession, project_id: UUID, task_id: UUID) -> Genera
         GenerationTask.project_id == project_id,
     )
     return (await session.execute(stmt)).scalar_one_or_none()
+
+
+def scene_edit_unchanged(original: bytes, generated: bytes) -> bool:
+    """Conservative no-op check for full scene recomposition, tolerant of JPEG noise."""
+    from PIL import ImageChops, ImageStat
+
+    from app.infrastructure.ai.image_codec import decode_image
+
+    left = decode_image(original).convert("RGB").resize((64, 64))
+    right = decode_image(generated).convert("RGB").resize((64, 64))
+    difference = sum(ImageStat.Stat(ImageChops.difference(left, right)).mean) / (3 * 255)
+    return difference < 0.02
