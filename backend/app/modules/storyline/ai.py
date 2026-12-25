@@ -65,7 +65,9 @@ class PlotAIService:
                 raise ValidationError("场景辅助需要场景和版本")
             scene = await self.plots.required(uow, Scene, project, story, payload.scene_id)
             self.plots.version(scene, payload.expected_version)
-            if payload.operation != "continue" and not payload.block_id:
+            if payload.operation == "inline_continue" and payload.block_id:
+                raise ValidationError("行内续写使用场景内容")
+            if payload.operation not in {"continue", "inline_continue"} and not payload.block_id:
                 raise ValidationError("请选择要修改的内容块")
             if payload.block_id and not any(b["id"] == str(payload.block_id) for b in scene.blocks):
                 raise ValidationError("选中内容块不存在")
@@ -189,6 +191,8 @@ class PlotAIService:
         if job.status != "succeeded":
             raise ValidationError("任务尚未生成成功")
         request = PlotGenerateInput.model_validate(job.request)
+        if request.operation == "inline_continue":
+            raise ValidationError("行内续写建议由场景编辑器接受并保存")
         try:
             validate_result(result, request)
         except ValueError as exc:
@@ -233,6 +237,7 @@ class PlotAIService:
                 for key in [
                     "title",
                     "summary",
+                    "summary_references",
                     "status",
                     "location",
                     "time_of_day",
@@ -275,6 +280,12 @@ def validate_result(result, request):
             raise ValueError("章节必须包含场景")
     elif not result.blocks or result.chapters:
         raise ValueError("局部生成必须只包含内容块")
+    elif request.operation == "inline_continue" and (
+        len(result.blocks) != 1
+        or result.blocks[0].type != "narration"
+        or not 1 <= len(result.blocks[0].content.strip()) <= 180
+    ):
+        raise ValueError("行内续写需要一段最多 180 字的短文")
 
 
 def build_prompt(request, context):
@@ -304,6 +315,8 @@ def build_prompt(request, context):
 outline 操作按 chapter_count 返回章节，depth=outline 时 scenes=[]，
 structure 时每章1至3场景，正文 blocks=[]。
 其他操作仅返回 blocks，chapters=[]。continue 为追加内容；
+inline_continue 紧接 scene.summary 末尾写一小段场景内容，保持叙事视角和语气，
+不要重复原文。仅返回一个 narration 块，content 为 1 至 180 字的纯文本。
 polish/rewrite/action/dialogue 仅替换 selected 块，不重复其他正文。
 每个块格式 {"id":"全新合法UUID","type":"action或dialogue或narration",
 "content":"正文","character_id":null}；

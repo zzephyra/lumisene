@@ -43,13 +43,50 @@ class SceneBlock(BaseModel):
         return self
 
 
+class SceneSummaryReference(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    kind: Literal["character", "location", "time", "setting"]
+    start: int = Field(ge=0)
+    end: int = Field(ge=1)
+    character_id: UUID | None = None
+
+    @model_validator(mode="after")
+    def validate_reference(self):
+        if self.end <= self.start:
+            raise ValueError("引用范围必须包含文字")
+        if (self.kind == "character") != (self.character_id is not None):
+            raise ValueError("人物引用必须提供人物 ID")
+        return self
+
+
+class SceneReferenceOptions(BaseModel):
+    locations: list[str]
+    times: list[str]
+
+
 class SceneInput(ChapterInput):
     location: str = Field(default="", max_length=200)
     time_of_day: str = Field(default="", max_length=80)
     setting: Literal["", "interior", "exterior"] = ""
     character_ids: list[UUID] = Field(default_factory=list, max_length=100)
+    summary_references: list[SceneSummaryReference] = Field(default_factory=list, max_length=4000)
     schema_version: Literal[1] = 1
     blocks: list[SceneBlock] = Field(default_factory=list, max_length=300)
+
+    @model_validator(mode="after")
+    def validate_summary_references(self):
+        previous_end = 0
+        for reference in self.summary_references:
+            text = self.summary[reference.start : reference.end]
+            if (
+                reference.start < previous_end
+                or reference.end > len(self.summary)
+                or not text.strip()
+                or text.splitlines() != [text]
+            ):
+                raise ValueError("场景内容的引用必须按顺序排列且各自对应一段文字")
+            previous_end = reference.end
+        return self
 
     @model_validator(mode="after")
     def unique_blocks(self):
@@ -104,7 +141,9 @@ class PlotGenerateInput(BaseModel):
     chapter_count: int = Field(default=3, ge=1, le=10)
     style: str = Field(default="", max_length=120)
     depth: Literal["outline", "structure"] = "structure"
-    operation: Literal["outline", "continue", "polish", "action", "dialogue", "rewrite"] = "outline"
+    operation: Literal[
+        "outline", "continue", "inline_continue", "polish", "action", "dialogue", "rewrite"
+    ] = "outline"
     scene_id: UUID | None = None
     block_id: UUID | None = None
     expected_version: int | None = Field(default=None, ge=1)

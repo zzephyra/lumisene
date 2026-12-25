@@ -5,6 +5,9 @@ export type Chapter = components["schemas"]["ChapterView"];
 export type Scene = components["schemas"]["SceneView"];
 export type Block = components["schemas"]["SceneBlock"];
 export type SceneInput = components["schemas"]["SceneInput"];
+export type SceneReference = components["schemas"]["SceneSummaryReference"];
+export type SceneReferenceOptions =
+  components["schemas"]["SceneReferenceOptions"];
 export type Job = components["schemas"]["PlotJobView"];
 export type Result = components["schemas"]["PlotResult"];
 export type Generate = components["schemas"]["PlotGenerateInput"];
@@ -24,6 +27,23 @@ export async function read<T>(path: string, signal?: AbortSignal): Promise<T> {
     throw new Error("无效的剧情列表");
   return value as T;
 }
+export async function readReferenceOptions(
+  root: string,
+  signal?: AbortSignal,
+): Promise<SceneReferenceOptions> {
+  const value = await read<unknown>(root + "/reference-options", signal);
+  if (
+    !isRecord(value) ||
+    !Array.isArray(value.locations) ||
+    !Array.isArray(value.times) ||
+    !value.locations.every((item) => typeof item === "string") ||
+    !value.times.every((item) => typeof item === "string")
+  ) {
+    throw new Error("无效的场景引用选项");
+  }
+  return { locations: value.locations, times: value.times };
+}
+
 export async function write<T>(
   path: string,
   method: "POST" | "PATCH" | "PUT" | "DELETE",

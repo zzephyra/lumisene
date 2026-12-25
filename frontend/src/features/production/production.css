@@ -2000,9 +2000,16 @@
 .production-duration-control .production-duration-presets {
   gap: 6px;
 }
-.production-duration-control .production-duration-presets button {
+.production-duration-control .production-duration-presets button,
+.production-settings-form
+  .production-duration-custom
+  input:not([type="checkbox"]) {
+  box-sizing: border-box;
+  height: 36px;
   min-height: 36px;
-  padding: 6px 10px;
+  padding: 0 10px;
+  font-size: 14px;
+  line-height: 20px;
 }
 .production-duration-custom {
   display: flex;
@@ -2072,4 +2079,114 @@
   .production-settings-group[aria-label="制作计划"] {
     grid-template-columns: minmax(0, 1fr);
   }
+}
+
+.production-sound-style {
+  max-width: 1080px;
+  width: 100%;
+  margin-inline: auto;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  padding: 20px;
+  border-radius: 12px;
+  background: var(--color-panel);
+  align-items: start;
+}
+.production-sound-style > h2,
+.production-sound-style > .production-style-description,
+.production-sound-style > p {
+  grid-column: 1 / -1;
+}
+.production-sound-style > p {
+  order: 1;
+  font-size: 12px;
+}
+@container production-content (max-width: 560px) {
+  .production-sound-style {
+    grid-template-columns: minmax(0, 1fr);
+    padding: 14px;
+  }
+}
+
+/* Storyboard prioritizes the shooting plan over empty media placeholders. */
+.production-board-scene {
+  margin-top: 14px;
+}
+.production-wizard details.production-board-scene {
+  padding: 12px 0;
+}
+.production-board-scene > summary {
+  font-size: 15px;
+  font-weight: 600;
+}
+.production-board-scene > p {
+  margin: 8px 0 12px;
+  font-size: 13px;
+  line-height: 1.6;
+}
+.production-board-grid {
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr));
+  gap: 14px;
+}
+.production-board-image[data-empty="true"] {
+  height: 48px;
+  min-height: 0;
+  aspect-ratio: auto;
+}
+.production-shot-placeholder {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--color-muted);
+}
+.production-shot-content {
+  padding: 16px;
+  text-align: left;
+}
+.production-shot-content > strong {
+  display: block;
+  font-size: 14px;
+  line-height: 1.65;
+}
+.production-shot-facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 12px 0;
+}
+.production-shot-facts span {
+  padding: 3px 8px;
+  background: var(--color-canvas);
+  border-radius: 6px;
+  font-size: 12px;
+  color: var(--color-primary);
+}
+.production-shot-beats {
+  display: grid;
+  grid-template-columns: 32px minmax(0, 1fr);
+  gap: 8px;
+  font-size: 13px;
+  line-height: 1.6;
+  margin-bottom: 12px;
+}
+.production-shot-beats dt {
+  color: var(--color-muted);
+}
+.production-shot-beats dd {
+  margin: 0;
+}
+.production-wizard details.production-shot-source {
+  padding: 0 16px 12px;
+  font-size: 12px;
+}
+.production-shot-source p {
+  line-height: 1.6;
+  color: var(--color-muted);
+}
+.production-adaptation {
+  font-size: 13px;
+}
+.production-adaptation p {
+  max-width: 85ch;
+  line-height: 1.7;
 }

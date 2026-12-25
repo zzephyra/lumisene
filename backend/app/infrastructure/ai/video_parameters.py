@@ -10,6 +10,16 @@ def video_options(config, settings, *, reference=False):
     schema = config.parameters_schema
     # Legacy configs predate explicit options; retain their existing five-second contract.
     durations = schema.get("durations", [5])
+    if isinstance(durations, dict):
+        minimum, maximum = durations.get("min"), durations.get("max")
+        if (
+            set(durations) != {"min", "max"}
+            or type(minimum) is not int
+            or type(maximum) is not int
+            or not 1 <= minimum <= maximum <= 120
+        ):
+            raise ValidationError("视频模型时长范围无效，需满足 1 ≤ min ≤ max ≤ 120")
+        durations = list(range(minimum, maximum + 1))
     if not isinstance(durations, list):
         raise ValidationError("视频模型时长配置无效")
     result = {"duration": [v for v in durations if type(v) is int and 0 < v <= 120]}

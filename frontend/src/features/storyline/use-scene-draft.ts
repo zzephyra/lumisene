@@ -123,7 +123,7 @@ export function useSceneDraft(
         return;
       if (
         !window.confirm(
-          "还有未保存的修改，确定离开吗？草稿将保留在当前浏览器。",
+          "还有未保存的修改，确定离开吗？修改会保留在当前浏览器。",
         )
       ) {
         event.preventDefault();

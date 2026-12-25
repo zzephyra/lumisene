@@ -104,6 +104,84 @@ def test_crud_references_versions_sort_and_cascade(api):  # noqa: F811
     assert client.get(root + "/chapters").status_code in [403, 404]
 
 
+def test_inline_summary_references_persist_with_scene_scope(api):  # noqa: F811
+    client, settings = api
+    _, headers, base, project = setup(client, settings)
+    root = base + "/plot"
+    chapter = client.post(root + "/chapters", json={"title": "雨夜"}, headers=headers).json()
+    scene_list = root + f"/chapters/{chapter['id']}/scenes"
+    person = client.post(base + "/characters", json={"name": "林夏"}, headers=headers).json()
+
+    other = client.post(
+        f"/api/v1/projects/{project}/stories", json={"title": "别的故事"}, headers=headers
+    ).json()
+    other_base = f"/api/v1/projects/{project}/stories/{other['id']}"
+    foreign = client.post(other_base + "/characters", json={"name": "周远"}, headers=headers).json()
+    person_ref = {"kind": "character", "start": 1, "end": 3, "character_id": person["id"]}
+    place_ref = {"kind": "location", "start": 5, "end": 9, "character_id": None}
+    payload = {
+        "title": "重逢",
+        "summary": "🌙林夏走进旧图书馆",
+        "location": "咖啡馆",
+        "time_of_day": "深夜",
+    }
+    foreign_refs = [{**person_ref, "character_id": foreign["id"]}]
+    assert (
+        client.post(
+            scene_list, json={**payload, "summary_references": foreign_refs}, headers=headers
+        ).status_code
+        == 422
+    )
+    overlap = [person_ref, {**place_ref, "start": 2}]
+    assert (
+        client.post(
+            scene_list, json={**payload, "summary_references": overlap}, headers=headers
+        ).status_code
+        == 422
+    )
+
+    refs = [person_ref, place_ref]
+    response = client.post(
+        scene_list, json={**payload, "summary_references": refs}, headers=headers
+    )
+    assert response.status_code == 201, response.text
+    scene_url = root + f"/scenes/{response.json()['id']}"
+    saved = client.get(scene_url).json()
+    assert saved["summary_references"] == refs
+    assert saved["summary"] == payload["summary"]
+    assert saved["character_ids"] == []
+    options = client.get(root + "/reference-options").json()
+    assert set(options["locations"]) == {"咖啡馆", "旧图书馆"}
+    assert options["times"] == ["深夜"]
+    assert client.get(other_base + "/plot/reference-options").json() == {
+        "locations": [],
+        "times": [],
+    }
+
+    legacy_update = {**payload, "title": "新标题", "expected_version": saved["version"]}
+    response = client.patch(scene_url, json=legacy_update, headers=headers)
+    assert response.status_code == 200, response.text
+    assert response.json()["summary_references"] == refs
+
+    assert (
+        client.delete(
+            base + f"/characters/{person['id']}?expected_version=1", headers=headers
+        ).status_code
+        == 204
+    )
+    with_prefix = {
+        **payload,
+        "summary": "夜晚" + payload["summary"],
+        "summary_references": [
+            {**ref, "start": ref["start"] + 2, "end": ref["end"] + 2} for ref in refs
+        ],
+        "expected_version": response.json()["version"],
+    }
+    response = client.patch(scene_url, json=with_prefix, headers=headers)
+    assert response.status_code == 200, response.text
+    assert response.json()["summary_references"] == with_prefix["summary_references"]
+
+
 class FakePlotClient:
     """Explicit test provider; never used by runtime."""
 
@@ -127,6 +205,61 @@ async def execute(settings, job_id, result):
     await service.execute(completion)
     await ai.collect(factory)
     await engine.dispose()
+
+
+def test_inline_continuation_leaves_the_scene_unchanged_until_editor_save(text_api):  # noqa: F811
+    client, settings = text_api
+    owner, headers, base, _ = setup(client, settings)
+    asyncio.run(_grant(settings, owner.email))
+    model = _publish(client, settings, model_name="gpt-4o", capability="text_generation")
+    assert (
+        client.put(
+            "/api/v1/admin/model-assignments/text_generation",
+            json={"model_config_id": model["id"]},
+            headers=headers,
+        ).status_code
+        == 200
+    )
+    root = base + "/plot"
+    chapter = client.post(root + "/chapters", json={"title": "初遇"}, headers=headers).json()
+    original = client.post(
+        root + f"/chapters/{chapter['id']}/scenes",
+        json={"title": "雨夜", "summary": "林夏推开门。"},
+        headers=headers,
+    ).json()
+    response = client.post(
+        root + "/jobs",
+        json={
+            "idea": "继续场景",
+            "operation": "inline_continue",
+            "scene_id": original["id"],
+            "expected_version": original["version"],
+        },
+        headers={**headers, "Idempotency-Key": "inline-continue"},
+    )
+    assert response.status_code == 202, response.text
+    identity = response.json()["id"]
+    result = {
+        "chapters": [],
+        "blocks": [
+            {"id": str(uuid4()), "type": "narration", "content": "角落里传来一阵轻响。"},
+        ],
+    }
+    asyncio.run(execute(settings, identity, result))
+    job = client.get(root + "/jobs").json()[0]
+    assert job["status"] == "succeeded"
+    assert job["result"]["blocks"][0]["content"] == result["blocks"][0]["content"]
+    url = root + f"/scenes/{original['id']}"
+    assert client.get(url).json() == original
+    assert (
+        client.post(
+            root + f"/jobs/{identity}/apply",
+            json={"result": result},
+            headers=headers,
+        ).status_code
+        == 422
+    )
+    assert client.get(url).json() == original
 
 
 def test_ai_preview_idempotence_and_explicit_append(text_api):  # noqa: F811

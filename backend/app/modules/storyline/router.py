@@ -18,6 +18,7 @@ from app.modules.storyline.schemas import (
     ReorderInput,
     SceneInput,
     SceneList,
+    SceneReferenceOptions,
     SceneUpdate,
     SceneView,
 )
@@ -154,6 +155,13 @@ async def scene_order(
 ):
     await service.reorder(uow, principal.user_id, project_id, story_id, payload, chapter=chapter_id)
     return Response(status_code=204)
+
+
+@router.get("/reference-options", response_model=SceneReferenceOptions)
+async def reference_options(
+    project_id: UUID, story_id: UUID, principal: PrincipalDep, uow: UowDep, service: PlotDep
+):
+    return await service.reference_options(uow, principal.user_id, project_id, story_id)
 
 
 @router.get("/scenes/{scene_id}", response_model=SceneView)

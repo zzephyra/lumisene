@@ -5364,6 +5364,59 @@
         }
       }
     },
+    "/api/v1/projects/{project_id}/stories/{story_id}/plot/reference-options": {
+      "get": {
+        "tags": [
+          "storyline"
+        ],
+        "summary": "Reference Options",
+        "operationId": "reference_options_api_v1_projects__project_id__stories__story_id__plot_reference_options_get",
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Project Id"
+            }
+          },
+          {
+            "name": "story_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Story Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SceneReferenceOptions"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/projects/{project_id}/stories/{story_id}/plot/scenes/{scene_id}": {
       "get": {
         "tags": [
@@ -13466,6 +13519,7 @@
             "enum": [
               "outline",
               "continue",
+              "inline_continue",
               "polish",
               "action",
               "dialogue",
@@ -15137,6 +15191,14 @@
             "maxItems": 100,
             "title": "Character Ids"
           },
+          "summary_references": {
+            "items": {
+              "$ref": "#/components/schemas/SceneSummaryReference"
+            },
+            "type": "array",
+            "maxItems": 4000,
+            "title": "Summary References"
+          },
           "schema_version": {
             "type": "integer",
             "const": 1,
@@ -15178,6 +15240,74 @@
           "items"
         ],
         "title": "SceneList"
+      },
+      "SceneReferenceOptions": {
+        "properties": {
+          "locations": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Locations"
+          },
+          "times": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Times"
+          }
+        },
+        "type": "object",
+        "required": [
+          "locations",
+          "times"
+        ],
+        "title": "SceneReferenceOptions"
+      },
+      "SceneSummaryReference": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "character",
+              "location",
+              "time",
+              "setting"
+            ],
+            "title": "Kind"
+          },
+          "start": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Start"
+          },
+          "end": {
+            "type": "integer",
+            "minimum": 1.0,
+            "title": "End"
+          },
+          "character_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Character Id"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "kind",
+          "start",
+          "end"
+        ],
+        "title": "SceneSummaryReference"
       },
       "SceneUpdate": {
         "properties": {
@@ -15232,6 +15362,14 @@
             "type": "array",
             "maxItems": 100,
             "title": "Character Ids"
+          },
+          "summary_references": {
+            "items": {
+              "$ref": "#/components/schemas/SceneSummaryReference"
+            },
+            "type": "array",
+            "maxItems": 4000,
+            "title": "Summary References"
           },
           "schema_version": {
             "type": "integer",
@@ -15313,6 +15451,14 @@
             "type": "array",
             "maxItems": 100,
             "title": "Character Ids"
+          },
+          "summary_references": {
+            "items": {
+              "$ref": "#/components/schemas/SceneSummaryReference"
+            },
+            "type": "array",
+            "maxItems": 4000,
+            "title": "Summary References"
           },
           "schema_version": {
             "type": "integer",

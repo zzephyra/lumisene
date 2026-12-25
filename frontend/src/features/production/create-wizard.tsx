@@ -10,7 +10,7 @@ import {
   DialogTitle,
 } from "../../components/ui/dialog";
 import { Select } from "../../components/ui/select";
-import { SettingsField, SettingsForm } from "./settings-form";
+import { SettingsField, SettingsForm, modelResolutions } from "./settings-form";
 import { WizardReferences } from "./wizard-references";
 import { Storyboard } from "./board-editor";
 import { ShotInspector } from "./shot-inspector";
@@ -37,21 +37,32 @@ import { PlanProgress } from "./plan-progress";
 import "./production.css";
 const STEPS = ["剧情选择", "基础配置", "素材准备", "分镜规划", "确认生成"];
 const STEP_STARTS = [0, 1, 2, 4, 5];
-export function CreateProductionWizard({
-  projectId,
-  storyId,
-  storyTitle,
-  open,
-  onClose,
-  initialProductionId,
-}: {
+type WizardProps = {
   projectId: string;
   storyId: string;
   storyTitle: string;
   open: boolean;
   onClose: () => void;
   initialProductionId?: string;
-}) {
+};
+
+export function CreateProductionWizard(props: WizardProps) {
+  return props.open ? (
+    <ProductionWizardSession
+      key={`${props.projectId}:${props.storyId}:${props.initialProductionId ?? "new"}`}
+      {...props}
+    />
+  ) : null;
+}
+
+function ProductionWizardSession({
+  projectId,
+  storyId,
+  storyTitle,
+  open,
+  onClose,
+  initialProductionId,
+}: WizardProps) {
   const navigate = useNavigate(),
     client = useQueryClient();
   const [step, setStep] = useState(0),
@@ -671,7 +682,11 @@ export function CreateProductionWizard({
                 {step === 1 && (
                   <>
                     <h2>设置视频规格</h2>
-                    <SettingsForm value={settings} onChange={upstream} />
+                    <SettingsForm
+                      value={settings}
+                      onChange={upstream}
+                      capabilities={capabilities.data}
+                    />
                   </>
                 )}
                 {(step === 2 || step === 3) && source.data && (
@@ -685,8 +700,8 @@ export function CreateProductionWizard({
                   />
                 )}
                 {(step === 2 || step === 3) && (
-                  <div className="production-settings-form">
-                    <h2>配置声音与风格</h2>
+                  <div className="production-settings-form production-sound-style">
+                    <h2>声音与风格</h2>
                     <SettingsField label="声音处理">
                       <Select
                         id="audio-mode"
@@ -708,7 +723,7 @@ export function CreateProductionWizard({
                       />
                     </SettingsField>
                     <p className="production-settings-note">
-                      当前没有接入独立配音、音色、音乐、音效和字幕生成服务，不能启用这些能力。不会擅自上传或克隆声音。
+                      暂不支持独立配音、音乐与字幕。
                     </p>
                     <SettingsField label="视觉风格">
                       <Select
@@ -732,7 +747,10 @@ export function CreateProductionWizard({
                         }
                       />
                     </SettingsField>
-                    <SettingsField label="风格描述">
+                    <SettingsField
+                      label="风格描述"
+                      className="production-style-description"
+                    >
                       <textarea
                         maxLength={500}
                         value={settings.visual_style}
@@ -1028,6 +1046,10 @@ export function CreateProductionWizard({
                   busy ||
                   !!running ||
                   !validScope ||
+                  (step === 1 &&
+                    !modelResolutions(capabilities.data).includes(
+                      settings.resolution,
+                    )) ||
                   (step === 4 && !shots.length)
                 }
                 onClick={() => void next()}

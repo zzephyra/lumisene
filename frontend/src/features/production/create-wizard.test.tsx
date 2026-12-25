@@ -233,3 +233,33 @@ it("剧情与配置分步展示，前后切换保留选择", async () => {
   expect(screen.getByRole("checkbox", { name: /第一章/ })).toBeChecked();
   expect(screen.queryByText("设置视频规格")).not.toBeInTheDocument();
 });
+
+it("关闭后新建从剧情选择开始，不复用上次制作结果", async () => {
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  const view = (open: boolean, initialProductionId?: string) => (
+    <MemoryRouter>
+      <QueryClientProvider client={client}>
+        <CreateProductionWizard
+          projectId="project"
+          storyId="story"
+          storyTitle="故事"
+          open={open}
+          onClose={() => undefined}
+          initialProductionId={initialProductionId}
+        />
+      </QueryClientProvider>
+    </MemoryRouter>
+  );
+  const rendered = render(view(true, "production"));
+  await screen.findByRole("button", { name: "开始生成" });
+  rendered.rerender(view(false));
+  rendered.rerender(view(true));
+  expect(await screen.findByText("选择要制作的剧情")).toBeInTheDocument();
+  expect(
+    screen.queryByRole("button", { name: "开始生成" }),
+  ).not.toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "下一步" })).toBeDisabled();
+  expect(change).not.toHaveBeenCalled();
+});

@@ -68,6 +68,7 @@ class Scene(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     setting: Mapped[str] = mapped_column(String(16), default="")
     character_ids: Mapped[list] = mapped_column(JSONB, default=list)
     blocks: Mapped[list] = mapped_column(JSONB, default=list)
+    summary_references: Mapped[list] = mapped_column(JSONB, default=list, server_default="[]")
     schema_version: Mapped[int] = mapped_column(default=1)
     order_index: Mapped[int] = mapped_column(default=0)
     version: Mapped[int] = mapped_column(BigInteger, default=1)

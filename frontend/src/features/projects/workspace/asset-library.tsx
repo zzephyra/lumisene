@@ -113,6 +113,11 @@ export function AssetLibrary({
     }, 600);
   }
 
+  function reloadLibrary() {
+    uploads.refresh();
+    generated.refresh();
+  }
+
   return (
     <main className="workspace-content asset-library">
       <div className="workspace-page-heading">
@@ -213,7 +218,7 @@ export function AssetLibrary({
               const url = assetContentPath(projectId!, item.id);
               const publication = publications.data?.find(value => value.id === item.id);
               return <article className="asset-card is-ready" key={`generated-${item.id}`}>
-                <MediaThumb category={item.category} name={item.name} url={url} reveal={false} onPreview={() => setPreview({ name: item.name, url, category: item.category })} />
+                <MediaThumb category={item.category} name={item.name} onRefresh={reloadLibrary} url={url} reveal={false} onPreview={() => setPreview({ name: item.name, url, category: item.category })} />
                 <div className="asset-card-meta"><strong title={item.name}>{item.name}</strong><span>{item.category === "image" ? "AI 生成图片" : "AI 生成视频"}</span></div>
                 {publication && <PublicationButton projectId={projectId!} publication={publication} />}
                 <ReadyActions name={item.name} onGenerate={() => { if (opening.current) return; opening.current = true; setReferenceError(""); void fetch(url, { credentials: "same-origin" }).then(async response => { if (!response.ok) throw new Error("作品读取失败"); const blob = await response.blob(); onGenerate({ id: item.id, name: item.name, url: new URL(url, window.location.origin).href, size: blob.size, category: item.category }); }).catch(() => setReferenceError("作品读取失败，请重试。")).finally(() => { opening.current = false; }); }} onRemove={() => { setDeleteError(""); setDeleteTarget(item.id); }} />
@@ -226,6 +231,7 @@ export function AssetLibrary({
                 onCancel={() => uploads.cancelAsset(item.localId)}
                 onGenerate={generate}
                 onPreview={setPreview}
+                onRefresh={reloadLibrary}
                 onRemove={() => {
                   if (item.record) {
                     void uploads.removeSaved(item.record.id);
@@ -241,6 +247,7 @@ export function AssetLibrary({
                 key={item.id}
                 onGenerate={generate}
                 onPreview={setPreview}
+                onRefresh={reloadLibrary}
                 onRemove={() => void uploads.removeSaved(item.id)}
               />
             ))}
@@ -358,6 +365,7 @@ function UploadCard({
   onCancel,
   onGenerate,
   onPreview,
+  onRefresh,
   onRemove,
   onRetry,
 }: {
@@ -365,6 +373,7 @@ function UploadCard({
   onCancel: () => void;
   onGenerate: (asset: ReferenceAsset) => void;
   onPreview: (preview: PreviewTarget) => void;
+  onRefresh: () => void;
   onRemove: () => void;
   onRetry: () => void;
 }) {
@@ -407,7 +416,7 @@ function UploadCard({
         </div>
       ) : null}
       {item.status === "success" && item.phase !== "check" ? (
-        <MediaThumb category={item.category} name={item.file.name} onPreview={() => onPreview(preview)} reveal={item.phase === "fade"} url={url} />
+        <MediaThumb category={item.category} name={item.file.name} onPreview={() => onPreview(preview)} onRefresh={onRefresh} reveal={item.phase === "fade"} url={url} />
       ) : null}
       {failed || item.status === "cancelled" ? null : (
         <div className="asset-card-meta">
@@ -448,11 +457,13 @@ function SavedCard({
   item,
   onGenerate,
   onPreview,
+  onRefresh,
   onRemove,
 }: {
   item: UploadFileRecord;
   onGenerate: (asset: ReferenceAsset) => void;
   onPreview: (preview: PreviewTarget) => void;
+  onRefresh: () => void;
   onRemove: () => void;
 }) {
   return (
@@ -461,6 +472,7 @@ function SavedCard({
         category={item.category}
         name={item.original_filename}
         onPreview={() => onPreview({ name: item.original_filename, size: item.size, url: item.url, category: item.category })}
+        onRefresh={onRefresh}
         reveal={false}
         url={item.url}
       />
@@ -490,25 +502,52 @@ function MediaThumb({
   category,
   name,
   onPreview,
+  onRefresh,
   reveal,
   url,
 }: {
   category: UploadCategory;
   name: string;
   onPreview: () => void;
+  onRefresh: () => void;
   reveal: boolean;
   url: string;
 }) {
   const [broken, setBroken] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+  useEffect(() => {
+    setBroken(false);
+  }, [url]);
   const revealClass = reveal ? " is-reveal" : "";
+  if (broken) {
+    return (
+      <div className="asset-thumb is-broken">
+        <span className="asset-card-preview asset-card-icon">无法显示</span>
+        <button
+          aria-label={`重新加载 ${name}`}
+          className="asset-thumb-refresh"
+          onClick={() => {
+            setBroken(false);
+            setAttempt((value) => value + 1);
+            onRefresh();
+          }}
+          title="重新加载"
+          type="button"
+        >
+          <RefreshCw size={16} />
+        </button>
+      </div>
+    );
+  }
   let visual = <span className="asset-card-preview asset-card-icon">{category === "video" ? <Film size={18} /> : <ImageIcon size={18} />}</span>;
-  if (!broken && url && category === "image") {
-    visual = <img alt="" className={`asset-card-preview${revealClass}`} onError={() => setBroken(true)} src={url} />;
-  } else if (!broken && url && category === "video") {
+  if (url && category === "image") {
+    visual = <img alt="" className={`asset-card-preview${revealClass}`} key={attempt} onError={() => setBroken(true)} src={url} />;
+  } else if (url && category === "video") {
     visual = (
       <video
         aria-hidden
         className={`asset-card-preview${revealClass}`}
+        key={attempt}
         muted
         onError={() => setBroken(true)}
         playsInline
@@ -516,8 +555,6 @@ function MediaThumb({
         src={url}
       />
     );
-  } else if (broken) {
-    visual = <span className="asset-card-preview asset-card-icon">无法显示</span>;
   }
   return (
     <button aria-label={`预览 ${name}`} className="asset-thumb" onClick={onPreview} type="button">

@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import { Select } from "../../components/ui/select";
-import type { Settings } from "./api";
+import type { Capability, Settings } from "./api";
 
 export function SettingsField({
   label,
@@ -19,13 +19,43 @@ export function SettingsField({
   );
 }
 
+export function modelResolutions(
+  capabilities: Capability[] = [],
+): Settings["resolution"][] {
+  const model = capabilities.find(
+    (item) => item.operation === "image_to_video" && item.available,
+  );
+  if (!model) return [];
+  const raw = model.parameters?.resolution;
+  const resolutions = (Array.isArray(raw) ? raw : []).map((v) =>
+    String(v).toLowerCase().replace(/p$/, ""),
+  );
+  if (!resolutions.length) {
+    const sizes = model.parameters?.size;
+    for (const size of Array.isArray(sizes) ? sizes : []) {
+      const dimensions = String(size).split(/[x*]/i).map(Number);
+      if (dimensions.length === 2 && dimensions.every(Number.isFinite))
+        resolutions.push(String(Math.min(...dimensions)));
+    }
+  }
+  return (["720", "1080"] as const).filter((value) =>
+    resolutions.includes(value),
+  );
+}
+
 export function SettingsForm({
   value,
   onChange,
+  capabilities,
 }: {
+  capabilities?: Capability[];
   value: Settings;
   onChange: (value: Settings) => void;
 }) {
+  const resolutions = modelResolutions(capabilities);
+  const videoModel = capabilities?.find(
+    (item) => item.operation === "image_to_video",
+  );
   const patch = (p: Partial<Settings>) => onChange({ ...value, ...p });
   return (
     <div className="production-settings-form production-settings-layout">
@@ -114,13 +144,24 @@ export function SettingsForm({
               onChange={(v) =>
                 patch({ resolution: v as Settings["resolution"] })
               }
-              options={[
-                { value: "720", label: "720p" },
-                { value: "1080", label: "1080p" },
-              ]}
+              options={resolutions.map((resolution) => ({
+                value: resolution,
+                label: `${resolution}P`,
+              }))}
+              placeholder={
+                resolutions.length ? "请选择模型支持的分辨率" : "暂无可用分辨率"
+              }
             />
           </SettingsField>
         </div>
+        <p className="production-settings-note">
+          {videoModel?.available
+            ? `视频模型：${videoModel.model_name}`
+            : "视频模型暂不可用"}
+          {resolutions.length > 0 &&
+            !resolutions.includes(value.resolution) &&
+            " · 请重新选择支持的分辨率"}
+        </p>
         <SettingsField label="叙事语言">
           <input
             value={value.language}

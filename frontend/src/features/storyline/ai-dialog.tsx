@@ -69,7 +69,11 @@ export function AIStoryDialog({
     >
       <DialogContent className="plot-dialog">
         <DialogTitle className="text-lg font-semibold">
-          {request.operation === "outline" ? "AI 生成剧情" : "AI 辅助编辑"}
+          {request.operation === "outline"
+            ? "AI 生成剧情"
+            : request.operation === "continue"
+              ? "AI 续写"
+              : "AI 辅助编辑"}
         </DialogTitle>
         <DialogDescription>
           生成结果先预览，确认后
@@ -208,7 +212,7 @@ export function AIStoryDialog({
                       }
                     />
                     <textarea
-                      aria-label="场景简介"
+                      aria-label="场景内容"
                       value={scene.summary ?? ""}
                       onChange={(e) =>
                         setPreview({

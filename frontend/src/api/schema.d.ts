@@ -1177,6 +1177,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/projects/{project_id}/stories/{story_id}/plot/reference-options": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Reference Options */
+        get: operations["reference_options_api_v1_projects__project_id__stories__story_id__plot_reference_options_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/projects/{project_id}/stories/{story_id}/plot/scenes/{scene_id}": {
         parameters: {
             query?: never;
@@ -3662,7 +3679,7 @@ export interface components {
              * @default outline
              * @enum {string}
              */
-            operation: "outline" | "continue" | "polish" | "action" | "dialogue" | "rewrite";
+            operation: "outline" | "continue" | "inline_continue" | "polish" | "action" | "dialogue" | "rewrite";
             /** Scene Id */
             scene_id?: string | null;
             /** Block Id */
@@ -4388,6 +4405,8 @@ export interface components {
             setting: "" | "interior" | "exterior";
             /** Character Ids */
             character_ids?: string[];
+            /** Summary References */
+            summary_references?: components["schemas"]["SceneSummaryReference"][];
             /**
              * Schema Version
              * @default 1
@@ -4403,6 +4422,27 @@ export interface components {
             version: number;
             /** Items */
             items: components["schemas"]["SceneView"][];
+        };
+        /** SceneReferenceOptions */
+        SceneReferenceOptions: {
+            /** Locations */
+            locations: string[];
+            /** Times */
+            times: string[];
+        };
+        /** SceneSummaryReference */
+        SceneSummaryReference: {
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "character" | "location" | "time" | "setting";
+            /** Start */
+            start: number;
+            /** End */
+            end: number;
+            /** Character Id */
+            character_id?: string | null;
         };
         /** SceneUpdate */
         SceneUpdate: {
@@ -4437,6 +4477,8 @@ export interface components {
             setting: "" | "interior" | "exterior";
             /** Character Ids */
             character_ids?: string[];
+            /** Summary References */
+            summary_references?: components["schemas"]["SceneSummaryReference"][];
             /**
              * Schema Version
              * @default 1
@@ -4481,6 +4523,8 @@ export interface components {
             setting: "" | "interior" | "exterior";
             /** Character Ids */
             character_ids?: string[];
+            /** Summary References */
+            summary_references?: components["schemas"]["SceneSummaryReference"][];
             /**
              * Schema Version
              * @default 1
@@ -7924,6 +7968,38 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    reference_options_api_v1_projects__project_id__stories__story_id__plot_reference_options_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+                story_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SceneReferenceOptions"];
+                };
             };
             /** @description Validation Error */
             422: {

@@ -4,20 +4,21 @@
 
 ## 数据与接口
 
-迁移 `0028_storyline` 新增 plot_states（章节集合版本）、plot_chapters、plot_scenes、plot_jobs。所有实体通过复合外键绑定 project/story，章节删除级联其场景。场景保存 schema_version=1、action/dialogue/narration 正文块及人物 UUID 数组；人物删除不级联正文。新人物引用必须属于当前剧本，既有失效引用允许原样保留。
+迁移 `0028_storyline` 新增 plot_states（章节集合版本）、plot_chapters、plot_scenes、plot_jobs。所有实体通过复合外键绑定 project/story，章节删除级联其场景。场景保存 schema_version=1、action/dialogue/narration 正文块及人物 UUID 数组；人物删除不级联正文。新人物引用必须属于当前剧本，既有失效引用允许保留。迁移 `0032_scene_summary_references` 为场景简介增加行内引用。引用记录类型、纯文本简介中的 Unicode 字符范围及人物 ID，与简介同版本保存。旧场景的引用列表默认为空，AI 和视频规划继续读取纯文本简介。
 
 前缀 `/api/v1/projects/{project_id}/stories/{story_id}/plot`：
 - GET/POST chapters；GET/PATCH/DELETE chapters/{id}。
 - PUT chapters/order（完整 ID 集合及 expected_version）。
 - GET/POST chapters/{id}/scenes；PUT chapters/{id}/scenes/order。
 - GET/PATCH/DELETE scenes/{id}（正文、人物与元信息同版本保存）。
+- GET reference-options（当前故事场景属性和已保存行内引用中的地点、时间）。
 - GET/POST jobs；POST jobs/{id}/apply；DELETE jobs/{id}（放弃预览，不声称能中断供应商正在执行的请求）。
 
 写入先授权再取得剧本级事务 advisory lock；章节集合版本及每章场景集合版本防止排序覆盖；正文 expected_version 冲突返回409，不静默覆盖。AI 幂等键含项目、剧本和调用者，提交与关联在同一事务。
 
 ## 前端
 
-StorylinePage 提供响应式章节网格及纵向场景列表。仅拖动手柄启动排序，更多菜单提供上移/下移。删除使用 Dialog，明确删除子场景。SceneEditor 提供块类型切换、对白人物、块排序、出场人物搜索、场景属性及局部 AI。
+StorylinePage 在宽屏左侧显示章节目录，顶部与底部均提供新建章节入口，右侧显示章节编辑表单及纵向场景列表。窄屏通过「章节目录」按钮展开列表，选中章节后收起。在章节目录可打开 AI 生成剧情。章节标题和简介由「保存」按钮提交，保存失败或切换章节时保留本页未保存的修改。章节和场景编辑界面省略写作进度标签。场景编辑器在同一内容区打开。仅拖动手柄启动排序，更多菜单提供上移/下移。删除使用 Dialog，明确删除子场景。SceneEditor 提供全宽的「场景内容」编辑器，内容占满剩余高度，长文随换行扩展。工具栏可选人物、地点、时间与内外景，或输入新地点和时间，标签插入光标处。`@` 和 `#` 也可打开引用选择。已保存的场景属性和出场名单独立于正文引用。AI 续写开关默认关闭。开启时请求一条行内建议，之后在场景内容中停止编辑约 1.5 秒自动请求一条。持续输入会推迟请求，切走焦点或关闭开关会取消尚未发起的请求。Alt+Enter 可立即请求。建议以灰字显示，Tab 或点按接受后才作为本地编辑追加并通过场景保存接口写入，Esc 可忽略。编辑后忽略由旧版本产生的建议。场景信息保存时保留已有正文内容。
 
 useSceneDraft 在800ms后串行自动保存；连续输入等待前一请求版本确认后再发送。失败保留草稿和重试，不展示假成功。当前浏览器 sessionStorage 保存未完成草稿，离开链接和浏览器刷新给出未保存提示。版本过期的恢复草稿仍按旧版本提交并显示冲突，不覆盖服务端新版本。草稿存储不是服务端事实源，清除浏览器数据会失去未保存草稿。
 

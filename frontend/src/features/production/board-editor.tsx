@@ -96,7 +96,23 @@ export function Storyboard({
   return (
     <>
       <div className="production-preview-heading">
-        <h2>分镜工作区</h2>
+        <div>
+          <h2>分镜计划</h2>
+          <p className="text-muted">
+            {board.scenes?.length ?? 0} 个场景 ·{" "}
+            {board.scenes?.reduce(
+              (n, scene) => n + (scene.shots?.length ?? 0),
+              0,
+            ) ?? 0}{" "}
+            个镜头 ·{" "}
+            {Math.round(
+              (board.scenes
+                ?.flatMap((scene) => scene.shots ?? [])
+                .reduce((n, shot) => n + shot.duration, 0) ?? 0) * 10,
+            ) / 10}{" "}
+            秒
+          </p>
+        </div>
         <div>
           {(["grid", "list"] as const).map((v) => (
             <Button
@@ -215,7 +231,7 @@ export function Storyboard({
         </p>
       )}
       {board.adaptation_summary && (
-        <details open className="production-adaptation">
+        <details className="production-adaptation">
           <summary>影视化改编</summary>
           <p>{board.adaptation_summary}</p>
         </details>
@@ -277,7 +293,10 @@ export function Storyboard({
                   className="production-board-select"
                   onClick={() => onSelect(shot.id!)}
                 >
-                  <div className="production-board-image">
+                  <div
+                    className="production-board-image"
+                    data-empty={!shot.selected_image_id || undefined}
+                  >
                     {shot.selected_image_id ? (
                       <img
                         src={mediaUrl(projectId, shot.selected_image_id)}
@@ -285,10 +304,13 @@ export function Storyboard({
                         loading="lazy"
                       />
                     ) : (
-                      <Film size={28} />
+                      <span className="production-shot-placeholder">
+                        <Film size={20} />
+                        尚未生成画面
+                      </span>
                     )}
                   </div>
-                  <div>
+                  <div className="production-shot-content">
                     <strong>
                       {(board.scenes ?? [])
                         .slice(0, (board.scenes ?? []).indexOf(scene))
@@ -297,18 +319,48 @@ export function Storyboard({
                         1}
                       . {shot.description || "未命名镜头"}
                     </strong>
-                    <p>{shot.script_excerpt || "尚未填写原文片段"}</p>
+                    <div className="production-shot-facts">
+                      <span>{shot.duration} 秒</span>
+                      <span>
+                        {shot.transition === "continue"
+                          ? "续接上一镜"
+                          : shot.transition === "cut"
+                            ? "切换镜头"
+                            : "自动衔接"}
+                      </span>
+                      <span>{shot.character_ids?.length ?? 0} 位人物</span>
+                    </div>
+                    {(shot.start_state || shot.end_state) && (
+                      <dl className="production-shot-beats">
+                        {shot.start_state && (
+                          <>
+                            <dt>开始</dt>
+                            <dd>{shot.start_state}</dd>
+                          </>
+                        )}
+                        {shot.end_state && (
+                          <>
+                            <dt>结束</dt>
+                            <dd>{shot.end_state}</dd>
+                          </>
+                        )}
+                      </dl>
+                    )}
                     <small>
-                      {shot.duration}s 计划 ·{" "}
                       {shot.selected_video_id
                         ? "已采用视频"
                         : shot.confirmed
                           ? "已确认"
                           : "待确认"}{" "}
-                      · {shot.character_ids?.length ?? 0} 位人物
                     </small>
                   </div>
                 </button>
+                {shot.script_excerpt && (
+                  <details className="production-shot-source">
+                    <summary>查看对应剧情</summary>
+                    <p>{shot.script_excerpt}</p>
+                  </details>
+                )}
                 <footer>
                   <Button variant="ghost" onClick={() => onSelect(shot.id!)}>
                     编辑

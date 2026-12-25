@@ -37,6 +37,7 @@ const uploadHarness = vi.hoisted(() => ({
   removeLocal: vi.fn(),
   removeSaved: vi.fn(),
   retryAsset: vi.fn(),
+  refresh: vi.fn(),
   cancelAsset: vi.fn(),
   saved: {
     data: {
@@ -66,6 +67,7 @@ describe("asset upload entry", () => {
     uploadHarness.uploadAssets.mockClear();
     uploadHarness.cancelAsset.mockClear();
     uploadHarness.retryAsset.mockClear();
+    uploadHarness.refresh.mockClear();
     uploadHarness.removeSaved.mockClear();
   });
 
@@ -128,6 +130,21 @@ describe("asset upload entry", () => {
     expect(screen.queryByRole("button", { name: /预览/ })).not.toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "取消上传" }));
     expect(uploadHarness.cancelAsset).toHaveBeenCalledWith("local-1");
+  });
+
+  it("retries a thumbnail that failed to display", async () => {
+    const user = userEvent.setup();
+    uploadHarness.saved.data.items = [savedImage()];
+    renderLibrary();
+    const image = document.querySelector("img.asset-card-preview");
+    expect(image).not.toBeNull();
+    fireEvent.error(image!);
+    expect(screen.getByText("无法显示")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "预览 fluxora.png" })).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "重新加载 fluxora.png" }));
+    expect(uploadHarness.refresh).toHaveBeenCalledTimes(1);
+    expect(screen.queryByText("无法显示")).not.toBeInTheDocument();
+    expect(document.querySelector("img.asset-card-preview")).toHaveAttribute("src", "https://cdn.example/fluxora.png");
   });
 
   it("previews a saved video", async () => {

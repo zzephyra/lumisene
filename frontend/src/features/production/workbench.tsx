@@ -995,7 +995,11 @@ export function ProductionWorkbench({
             切换模式不会丢失镜头。调整时长后需重新规划或编辑分镜，不会自动改写已有结果。
           </DialogDescription>
           {settingsDraft && (
-            <SettingsForm value={settingsDraft} onChange={setSettingsDraft} />
+            <SettingsForm
+              value={settingsDraft}
+              onChange={setSettingsDraft}
+              capabilities={capabilities.data}
+            />
           )}
           <Button
             disabled={busy || !settingsDraft}
