@@ -28,7 +28,7 @@ class CharacterImageView(Contract):
 
 class CharacterImageJobView(Contract):
     id: UUID
-    task_id: UUID
+    task_id: UUID | None = None
     status: str
     error: str | None = None
     progress: int | None = None

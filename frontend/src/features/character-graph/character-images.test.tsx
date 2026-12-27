@@ -49,11 +49,31 @@ function Harness() {
   );
 }
 describe("character visual assets", () => {
+  it("shows generation progress inside the image area", async () => {
+    vi.mocked(apiRequest).mockResolvedValue({
+      images: [
+        {
+          id: "i",
+          image_url: "https://example.test/sheet.png",
+          is_primary: true,
+        },
+      ],
+      jobs: [{ id: "j", status: "running", collected: false }],
+    });
+    render(<Harness />, { wrapper });
+    const status = await screen.findByText("正在生成人物形象…");
+    expect(status.closest(".character-images-stage")).not.toBeNull();
+    expect(status.closest(".character-generating")).not.toBeNull();
+  });
   it("provides AI generation in the empty state without a native file control", async () => {
     render(<Harness />, { wrapper });
     fireEvent.click(
       await screen.findByRole("button", { name: "AI 生成人物形象" }),
     );
+    expect(
+      await screen.findByText("生成完成后，新图片会替换当前人物形象，原有图片将被删除。"),
+    ).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "确认生成" }));
     await waitFor(() =>
       expect(apiRequest).toHaveBeenCalledWith(
         expect.objectContaining({

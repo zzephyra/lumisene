@@ -71,7 +71,7 @@ export function Workspace({ project }: { project: Project }) {
   const storyProductionMatch =
     /^\/stories\/([^/]+)\/video-productions\/([^/]+)$/.exec(suffix);
   const storyMatch =
-    /^\/stories\/([^/]+)(?:\/(overview|relations|plot|resources|films))?$/.exec(
+    /^\/stories\/([^/]+)(?:\/(overview|characters|relations|plot|resources|films))?$/.exec(
       suffix,
     );
   const storyId = storyMatch?.[1] ?? "";

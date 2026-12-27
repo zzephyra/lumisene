@@ -157,9 +157,9 @@ export function StoryOverview({
 
       <section className="story-entries" aria-label="内容入口">
         <Entry
-          to={`${root}/relations`}
+          to={`${root}/characters`}
           icon={<Users size={18} />}
-          title="人物关系"
+          title="人物"
           count={people.isSuccess ? people.data.characters.length : undefined}
           pending={people.isPending}
         />

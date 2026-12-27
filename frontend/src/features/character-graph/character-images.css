@@ -120,11 +120,23 @@
   display: block;
   color: var(--color-muted);
 }
+.character-images-stage {
+  position: relative;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 180px;
+}
 .character-generating {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
   display: flex;
   gap: 8px;
   align-items: center;
-  padding: 20px 0;
+  justify-content: center;
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--color-panel) 72%, transparent);
   font-size: 13px;
   animation: character-generation-pulse 1.8s ease-in-out infinite;
 }

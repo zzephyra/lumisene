@@ -11332,8 +11332,15 @@
             "title": "Id"
           },
           "task_id": {
-            "type": "string",
-            "format": "uuid",
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Task Id"
           },
           "status": {
@@ -11371,7 +11378,6 @@
         "type": "object",
         "required": [
           "id",
-          "task_id",
           "status",
           "collected"
         ],

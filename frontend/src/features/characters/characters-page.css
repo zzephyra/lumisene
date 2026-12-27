@@ -1,0 +1,397 @@
+.story-characters {
+  min-height: 0;
+  flex: 1;
+  overflow: auto;
+  padding: 24px;
+  color: var(--color-ink);
+}
+.story-characters-toolbar {
+  display: flex;
+  justify-content: flex-end;
+  margin-bottom: 16px;
+}
+.story-characters-toolbar a {
+  color: var(--color-primary);
+  font-size: 12px;
+}
+.story-characters section + section {
+  margin-top: 28px;
+}
+.story-characters h2 {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin: 0 0 12px;
+  font-size: 18px;
+  font-weight: 600;
+}
+.story-characters h2 span {
+  color: var(--color-muted);
+  font-size: 12px;
+  font-weight: 400;
+}
+.story-character-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  gap: 16px;
+}
+.story-character-card {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  overflow: hidden;
+  border: 0;
+  border-radius: 14px;
+  background: var(--color-panel);
+}
+.story-character-card:hover,
+.story-character-card:focus-within {
+  background: color-mix(in srgb, var(--color-ink) 4%, var(--color-panel));
+}
+.story-character-portrait {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 100%;
+  aspect-ratio: 16 / 10;
+  overflow: hidden;
+  border: 0;
+  padding: 0;
+  background: color-mix(in srgb, var(--color-ink) 6%, var(--color-canvas));
+  color: var(--color-muted);
+  cursor: pointer;
+}
+.story-character-portrait img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.story-character-badge {
+  position: absolute;
+  top: 10px;
+  left: 10px;
+  padding: 4px 8px;
+  border-radius: 8px;
+  background: var(--color-panel);
+  color: var(--color-ink);
+  font-size: 12px;
+}
+.story-character-body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px;
+}
+.story-character-heading {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.story-character-heading button {
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.story-character-heading strong {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 16px;
+}
+.story-character-heading span {
+  flex: none;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--color-ink) 8%, var(--color-panel));
+  color: var(--color-muted);
+  font-size: 12px;
+}
+.story-character-facts {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 8px;
+  color: var(--color-muted);
+  font-size: 12px;
+}
+.story-character-facts span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.story-character-actions {
+  display: flex;
+  gap: 8px;
+}
+.story-character-actions button {
+  height: 36px;
+  padding: 0 12px;
+  border-color: transparent;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--color-ink) 6%, var(--color-panel));
+}
+.story-character-body [role="alert"],
+.story-characters-empty p {
+  color: var(--color-muted);
+  font-size: 12px;
+}
+.story-character-body [role="alert"] {
+  color: var(--color-danger);
+}
+.story-characters-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+}
+.story-characters-empty h2 {
+  margin: 0;
+}
+.story-characters-empty a {
+  color: var(--color-primary);
+}
+.story-character-generate-mode {
+  display: grid;
+  gap: 8px;
+  margin: 16px 0 0;
+  padding: 0;
+  border: 0;
+}
+.story-character-generate-mode legend,
+.story-character-generate-note {
+  font-size: 14px;
+}
+.story-character-generate-mode label {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+.story-character-generate-note {
+  display: block;
+  margin-top: 16px;
+}
+.story-character-generate-note textarea {
+  display: block;
+  width: 100%;
+  min-height: 80px;
+  margin: 8px 0 16px;
+  padding: 12px;
+  border: 1px solid var(--color-line);
+  border-radius: 8px;
+  background: var(--color-canvas);
+  color: var(--color-ink);
+}
+.story-character-dialog {
+  display: flex;
+  flex-direction: column;
+  width: min(1080px, calc(100% - 32px));
+  max-width: min(1080px, calc(100% - 32px));
+  height: min(90dvh, 860px);
+  max-height: min(90dvh, 860px);
+  padding: 0;
+  overflow: hidden;
+}
+.story-character-dialog-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 20px 56px 2px 24px;
+}
+.story-character-dialog-header p {
+  margin: 0 0 4px;
+  color: var(--color-muted);
+  font-size: 12px;
+}
+.story-character-dialog-header h2 {
+  margin: 0;
+  font-size: 22px;
+}
+.story-character-dialog-header span {
+  flex: none;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--color-ink) 8%, var(--color-panel));
+  color: var(--color-muted);
+  font-size: 12px;
+}
+.story-character-dialog-body {
+  display: grid;
+  grid-template-columns: minmax(280px, 0.95fr) minmax(0, 1.05fr);
+  gap: 20px;
+  flex: 1;
+  min-height: 0;
+  padding: 0 24px 20px 24px;
+  overflow: hidden;
+}
+.story-character-dialog-preview,
+.story-character-dialog-edit {
+  min-width: 0;
+  min-height: 0;
+}
+.story-character-dialog-preview {
+  display: flex;
+  flex-direction: column;
+  padding: 0;
+}
+.story-character-dialog-edit {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  overflow: auto;
+}
+.story-character-dialog .inspector-scroll section {
+  padding: 0;
+  border-bottom: 0;
+}
+.story-character-dialog .inspector-scroll label {
+  margin-bottom: 0;
+}
+.story-character-dialog-preview h3,
+.story-character-dialog-edit h3,
+.story-character-dialog-edit h4 {
+  margin: 0 0 8px;
+  font-size: 14px;
+}
+.story-character-dialog-preview .character-images {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+.story-character-dialog-preview .character-images-heading {
+  display: none;
+}
+.story-character-dialog-preview .character-images-empty,
+.story-character-dialog-preview .character-images-carousel {
+  flex: 1;
+  min-height: 0;
+}
+.story-character-dialog-preview .character-images-empty {
+  justify-content: center;
+  border: 0;
+  background: color-mix(in srgb, var(--color-ink) 4%, var(--color-panel));
+}
+.story-character-dialog-preview .character-images-carousel {
+  align-items: center;
+  justify-content: center;
+}
+.story-character-dialog-preview .character-image-card {
+  flex: 0 0 auto;
+  width: 100%;
+  height: 100%;
+  max-width: 100%;
+  max-height: 100%;
+  aspect-ratio: 3 / 4;
+  background: transparent;
+}
+.story-character-dialog-preview .character-image-open img {
+  object-fit: contain;
+}
+.story-character-dialog-preview .character-images-buttons button,
+.story-character-dialog-footer button {
+  border-color: transparent;
+}
+.story-character-dialog-preview .character-images-buttons button {
+  background: color-mix(in srgb, var(--color-ink) 6%, var(--color-panel));
+}
+.story-character-dialog-preview dl {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin: 16px 0 0;
+}
+.story-character-dialog-preview dl div {
+  padding: 0;
+}
+.story-character-dialog-preview dt {
+  color: var(--color-muted);
+  font-size: 12px;
+}
+.story-character-dialog-preview dd {
+  margin: 4px 0 0;
+}
+.story-character-dialog-fields {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+.story-character-dialog-fields label:last-child {
+  grid-column: 1 / -1;
+}
+.story-character-dialog-edit section {
+  display: grid;
+  gap: 8px;
+}
+.story-character-dialog-edit label {
+  display: grid;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--color-muted);
+}
+.story-character-dialog-edit input,
+.story-character-dialog-edit textarea {
+  width: 100%;
+  padding: 8px 12px;
+  border: 0;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--color-ink) 5%, var(--color-panel));
+  color: var(--color-ink);
+}
+.story-character-dialog-edit input:focus-visible,
+.story-character-dialog-edit textarea:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
+}
+.story-character-dialog-edit input {
+  height: 40px;
+}
+.story-character-dialog-edit textarea {
+  min-height: 90px;
+  resize: vertical;
+}
+.story-character-dialog-edit section button,
+.story-character-dialog [role="alert"] button {
+  justify-self: start;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--color-muted);
+}
+.story-character-dialog-status {
+  margin: 0;
+  padding: 24px;
+}
+.story-character-dialog-footer {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 8px 24px 16px;
+}
+.story-character-dialog-footer p {
+  margin: 0 auto 0 0;
+  color: var(--color-muted);
+  font-size: 12px;
+}
+@media (max-width: 780px) {
+  .story-character-dialog-body {
+    grid-template-columns: 1fr;
+    overflow: auto;
+  }
+  .story-character-dialog-preview {
+    min-height: 320px;
+  }
+  .story-character-dialog-edit {
+    overflow: visible;
+  }
+  .story-character-dialog-fields {
+    grid-template-columns: 1fr;
+  }
+}

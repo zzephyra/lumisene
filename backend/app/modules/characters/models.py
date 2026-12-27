@@ -206,7 +206,11 @@ class CharacterImageJob(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     project_id: Mapped[UUID] = mapped_column()
     character_id: Mapped[UUID] = mapped_column(index=True)
     actor_id: Mapped[UUID] = mapped_column(ForeignKey("users.id"))
-    task_id: Mapped[UUID] = mapped_column(ForeignKey("generation_tasks.id"))
+    task_id: Mapped[UUID | None] = mapped_column(ForeignKey("generation_tasks.id"), nullable=True)
+    completion_id: Mapped[UUID | None] = mapped_column(
+        ForeignKey("text_completions.id"), nullable=True
+    )
+    source_snapshot: Mapped[dict] = mapped_column(JSONB, default=dict)
     idempotency_key: Mapped[str] = mapped_column(String(120))
     collected: Mapped[bool] = mapped_column(default=False)
     mode: Mapped[str] = mapped_column(String(20), default="candidate")

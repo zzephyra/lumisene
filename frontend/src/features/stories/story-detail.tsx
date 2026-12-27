@@ -24,12 +24,13 @@ import { isApiError } from "../../lib/api";
 import { StoryAssetLibrary } from "../story-assets/library";
 import { StorylinePage } from "../storyline/storyline-page";
 import { CharacterGraph } from "../character-graph/character-graph";
+import { CharactersPage } from "../characters/characters-page";
 import { getStory, updateStory, type StoryInput } from "./api";
 import { StoryDialog } from "./story-dialog";
 import { StoryOverviewSkeleton } from "./story-overview";
 
 const sections = [
-  { id: "relations", label: "人物关系", path: "/relations", icon: Users },
+  { id: "characters", label: "人物", path: "/characters", icon: Users },
   { id: "plot", label: "剧情", path: "/plot", icon: BookOpen },
   { id: "resources", label: "资源", path: "/resources", icon: FolderOpen },
   { id: "films", label: "成片", path: "/films", icon: Clapperboard },
@@ -55,9 +56,11 @@ export function StoryDetail({
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
   const story = query.data;
-  const current = sections.some((item) => item.id === section)
-    ? section
-    : "plot";
+  const current =
+    section === "relations" || sections.some((item) => item.id === section)
+      ? section
+      : "plot";
+  const tab = current === "relations" ? "characters" : current;
   const root = `/projects/${projectId}/stories/${storyId}`;
 
   async function save(value: StoryInput) {
@@ -102,7 +105,7 @@ export function StoryDetail({
           {sections.map((item) => (
             <Link
               key={item.id}
-              aria-current={current === item.id ? "page" : undefined}
+              aria-current={tab === item.id ? "page" : undefined}
               to={`${root}${item.path}`}
             >
               <item.icon size={18} aria-hidden="true" />
@@ -176,6 +179,9 @@ export function StoryDetail({
                 storyId={story.id}
                 onCreate={() => setCreatingVideo(true)}
               />
+            )}
+            {current === "characters" && (
+              <CharactersPage projectId={projectId} storyId={story.id} />
             )}
             {current === "relations" && (
               <div className="min-h-0 flex-1">

@@ -9,6 +9,13 @@ import {
 import { useRef, useState } from "react";
 import { Button } from "../../components/ui/button";
 import {
+  AlertDialog,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogTitle,
+} from "../../components/ui/alert-dialog";
+import {
   Dialog,
   DialogContent,
   DialogDescription,
@@ -27,16 +34,16 @@ import "./character-images.css";
 export function CharacterImages({
   controller: c,
   character,
+  actionsInPreview = false,
 }: {
   controller: CharacterImagesController;
   character: Character;
+  actionsInPreview?: boolean;
 }) {
   const images = c.query.data?.images ?? [];
   const [preview, setPreview] = useState<string | null>(null);
   const [deleting, setDeleting] = useState<string | null>(null);
-  const [generateOpen, setGenerateOpen] = useState(false);
-  const [mode, setMode] = useState<"candidate" | "reference">("candidate");
-  const [instruction, setInstruction] = useState("");
+  const [confirmOpen, setConfirmOpen] = useState(false);
   const file = useRef<HTMLInputElement>(null);
   const list = useRef<HTMLDivElement>(null);
   const gesture = useRef({ start: 0, scroll: 0, down: false, moved: false });
@@ -50,12 +57,7 @@ export function CharacterImages({
       );
   }
   function generate() {
-    if (!images.length) {
-      void c.generate("candidate", "", character);
-      return;
-    }
-    setMode(images.length ? "reference" : "candidate");
-    setGenerateOpen(true);
+    setConfirmOpen(true);
   }
   const latestJob = c.query.data?.jobs[0];
   return (
@@ -83,7 +85,8 @@ export function CharacterImages({
           <button onClick={() => void c.query.refetch()}>重试</button>
         </p>
       )}
-      {!c.query.isPending && !c.query.isError && !images.length && (
+      <div className="character-images-stage">
+      {!c.query.isPending && !c.query.isError && !images.length && !c.running && (
         <div className="character-images-empty">
           <ImagePlus size={28} aria-hidden />
           <strong>还没有人物形象</strong>
@@ -98,7 +101,6 @@ export function CharacterImages({
         </div>
       )}
       {!!images.length && (
-        <>
           <div
             ref={list}
             className="character-images-carousel"
@@ -166,41 +168,52 @@ export function CharacterImages({
                 {image.is_primary && (
                   <span className="character-primary-badge">主图</span>
                 )}
-                <DropdownMenu>
-                  <DropdownMenuTrigger asChild>
-                    <button
-                      data-image-menu
-                      className="character-image-menu"
-                      aria-label="图片操作"
-                    >
-                      <Ellipsis size={18} />
-                    </button>
-                  </DropdownMenuTrigger>
-                  <DropdownMenuContent align="end">
-                    <DropdownMenuItem onSelect={() => setPreview(image.id)}>
-                      放大查看
-                    </DropdownMenuItem>
-                    {!image.is_primary && (
+                {!actionsInPreview && (
+                  <DropdownMenu>
+                    <DropdownMenuTrigger asChild>
+                      <button
+                        data-image-menu
+                        className="character-image-menu"
+                        aria-label="图片操作"
+                      >
+                        <Ellipsis size={18} />
+                      </button>
+                    </DropdownMenuTrigger>
+                    <DropdownMenuContent align="end">
+                      <DropdownMenuItem onSelect={() => setPreview(image.id)}>
+                        放大查看
+                      </DropdownMenuItem>
+                      {!image.is_primary && (
+                        <DropdownMenuItem
+                          disabled={c.pending}
+                          onSelect={() =>
+                            void c.mutate(`${image.id}/primary`, "PUT")
+                          }
+                        >
+                          设为主要形象
+                        </DropdownMenuItem>
+                      )}
                       <DropdownMenuItem
                         disabled={c.pending}
-                        onSelect={() =>
-                          void c.mutate(`${image.id}/primary`, "PUT")
-                        }
+                        onSelect={() => setDeleting(image.id)}
                       >
-                        设为主要形象
+                        删除图片
                       </DropdownMenuItem>
-                    )}
-                    <DropdownMenuItem
-                      disabled={c.pending}
-                      onSelect={() => setDeleting(image.id)}
-                    >
-                      删除图片
-                    </DropdownMenuItem>
-                  </DropdownMenuContent>
-                </DropdownMenu>
+                    </DropdownMenuContent>
+                  </DropdownMenu>
+                )}
               </article>
             ))}
           </div>
+      )}
+      {c.running && (
+        <div className="character-generating" role="status">
+          <Sparkles size={18} />
+          正在生成人物形象…
+        </div>
+      )}
+      </div>
+      {!!images.length && (
           <div className="character-images-buttons">
             <Button variant="outline" onClick={() => file.current?.click()}>
               <Upload size={15} />
@@ -215,7 +228,6 @@ export function CharacterImages({
               AI 生成
             </Button>
           </div>
-        </>
       )}
       {!!c.transfers.length && (
         <div className="character-upload-list" aria-live="polite">
@@ -239,19 +251,13 @@ export function CharacterImages({
           ))}
         </div>
       )}
-      {c.running && (
-        <div className="character-generating" role="status">
-          <Sparkles size={18} />
-          正在生成人物形象…
-        </div>
-      )}
       {latestJob?.status === "failed" && !c.running && (
         <p role="alert">
           {latestJob.error || "生成失败"}
           <button onClick={generate}>重新生成</button>
         </p>
       )}
-      {c.error && (
+      {c.error && !(actionsInPreview && current) && (
         <p role="alert" className="text-sm text-danger">
           {c.error}
         </p>
@@ -292,7 +298,7 @@ export function CharacterImages({
               }}
             />
           )}
-          <div className="character-images-buttons">
+          <div className="character-images-buttons flex-wrap">
             <Button
               variant="ghost"
               aria-label="上一张"
@@ -309,7 +315,32 @@ export function CharacterImages({
             >
               <ChevronRight />
             </Button>
+            {actionsInPreview && current && (
+              <>
+                {!current.is_primary && (
+                  <Button
+                    variant="outline"
+                    disabled={c.pending}
+                    onClick={() => void c.mutate(`${current.id}/primary`, "PUT")}
+                  >
+                    设为主要形象
+                  </Button>
+                )}
+                <Button
+                  variant="ghost"
+                  disabled={c.pending}
+                  onClick={() => setDeleting(current.id)}
+                >
+                  删除图片
+                </Button>
+              </>
+            )}
           </div>
+          {actionsInPreview && c.error && (
+            <p role="alert" className="text-center text-sm text-danger">
+              {c.error}
+            </p>
+          )}
         </DialogContent>
       </Dialog>
       <Dialog
@@ -339,63 +370,26 @@ export function CharacterImages({
           </div>
         </DialogContent>
       </Dialog>
-      <Dialog open={generateOpen} onOpenChange={setGenerateOpen}>
-        <DialogContent>
-          <DialogTitle>AI 生成人物形象</DialogTitle>
-          <DialogDescription>
-            使用当前人物设定（包含尚未保存的文字）。明确特征优先，新图片自动加入形象集合。
-          </DialogDescription>
-          {!!images.length && (
-            <fieldset className="mt-4 space-y-3">
-              <legend className="mb-2 text-sm">生成方式</legend>
-              <label className="flex gap-2">
-                <input
-                  type="radio"
-                  checked={mode === "reference"}
-                  onChange={() => setMode("reference")}
-                />
-                基于主要形象补充参考图
-              </label>
-              <label className="flex gap-2">
-                <input
-                  type="radio"
-                  checked={mode === "candidate"}
-                  onChange={() => setMode("candidate")}
-                />
-                根据人物描述生成新候选
-              </label>
-              <p className="text-xs text-muted">
-                参考模式需要模型支持图片输入，不支持时会明确提示。
-              </p>
-            </fieldset>
-          )}
-          <label className="mt-4 block text-sm">
-            补充要求（可选）
-            <textarea
-              className="mt-2 w-full rounded-lg border border-line bg-canvas p-3"
-              maxLength={2000}
-              value={instruction}
-              placeholder="例如：动漫风格、全身正面、换一套服装"
-              onChange={(event) => setInstruction(event.target.value)}
-            />
-          </label>
-          {c.error && (
-            <p role="alert" className="text-danger">
-              {c.error}
-            </p>
-          )}
-          <Button
-            className="mt-4"
-            disabled={c.pending || c.running}
-            onClick={async () => {
-              if (await c.generate(mode, instruction, character))
-                setGenerateOpen(false);
-            }}
-          >
-            {c.pending ? "正在提交…" : "开始生成"}
-          </Button>
-        </DialogContent>
-      </Dialog>
+      <AlertDialog open={confirmOpen} onOpenChange={setConfirmOpen}>
+        <AlertDialogContent>
+          <AlertDialogTitle>生成人物形象</AlertDialogTitle>
+          <AlertDialogDescription>
+            生成完成后，新图片会替换当前人物形象，原有图片将被删除。
+          </AlertDialogDescription>
+          <div className="mt-5 flex justify-end gap-2">
+            <AlertDialogCancel>取消</AlertDialogCancel>
+            <Button
+              disabled={c.pending || c.running}
+              onClick={() => {
+                setConfirmOpen(false);
+                void c.generate("candidate", "", character);
+              }}
+            >
+              确认生成
+            </Button>
+          </div>
+        </AlertDialogContent>
+      </AlertDialog>
     </section>
   );
 }

@@ -147,7 +147,7 @@ it("shows real counts and the latest chapter and resource", async () => {
   renderOverview({ ...story, description: "一场雨。" });
 
   expect(
-    await screen.findByRole("link", { name: "人物关系 2" }),
+    await screen.findByRole("link", { name: "人物 2" }),
   ).toBeInTheDocument();
   expect(screen.getByRole("link", { name: "剧情 1" })).toBeInTheDocument();
   expect(screen.getByRole("link", { name: "资源 4" })).toBeInTheDocument();

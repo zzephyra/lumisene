@@ -4,6 +4,8 @@ import asyncio
 from types import SimpleNamespace
 from uuid import UUID, uuid4
 
+from app.infrastructure.ai.models import TextCompletion
+from app.infrastructure.ai.text_completion import TextCompletionService
 from app.infrastructure.db.session import create_db_engine, create_session_factory
 from app.modules.auth.service import AuthService
 from app.modules.characters.images import CharacterImagesService, character_image_prompt
@@ -13,6 +15,7 @@ from app.modules.generation.service import ImageGenerationService
 from app.modules.projects.service import ProjectService
 from app.modules.stories.service import StoryService
 from app.modules.uploads.service import UploadService
+from sqlalchemy import select
 
 from tests.test_identity_projects import PASSWORD, _create_user, _login, _mutation_headers
 from tests.test_image_generations import PNG, image_api, migrated_database  # noqa: F401
@@ -71,9 +74,23 @@ def test_multiple_images_primary_delete_text_isolation(image_api):  # noqa: F811
 
 class Images:
     async def generate(self, **kwargs):
-        assert "动漫风格" in kwargs["prompt"]
-        assert "林夕" in kwargs["prompt"]
+        prompt = kwargs["prompt"]
+        assert "角色姓名：林夕" in prompt
+        assert "视觉风格：动漫风格" in prompt
+        assert "左侧约 40%：一个正面面部近景" in prompt
+        assert "右侧约 60%：紧挨近景的第一张全身图为 0° 正面" in prompt
+        assert "双眼、两边肩膀和衣襟正面同时可见" in prompt
+        assert kwargs["size"] == "2048x1152"
         return [(PNG, "image/png")]
+
+
+class SheetChat:
+    async def complete(self, **kwargs):
+        assert "林夕" in kwargs["prompt"]
+        return (
+            '{"character_name":"林夕","role":"医生","appearance":"",'
+            '"personality":"","background":"","visual_style":"动漫风格"}'
+        )
 
 
 def test_generation_worker_binds_without_open_drawer(image_api):  # noqa: F811
@@ -81,6 +98,7 @@ def test_generation_worker_binds_without_open_drawer(image_api):  # noqa: F811
     owner, h, project, root, person = setup(client, settings)
     asyncio.run(_grant(settings, owner.email))
     model = _publish(client, settings, model_name="image-1", capability="text_to_image")
+    text_model = _publish(client, settings, model_name="text-1", capability="text_generation")
     assert (
         client.put(
             "/api/v1/admin/model-assignments/text_to_image",
@@ -89,11 +107,20 @@ def test_generation_worker_binds_without_open_drawer(image_api):  # noqa: F811
         ).status_code
         == 200
     )
+    assert (
+        client.put(
+            "/api/v1/admin/model-assignments/text_generation",
+            json={"model_config_id": text_model["id"]},
+            headers=h,
+        ).status_code
+        == 200
+    )
     path = root + f"/characters/{person['id']}"
     headers = {**h, "Idempotency-Key": str(uuid4())}
     queued = client.post(path + "/image-generations", json={"mode": "candidate"}, headers=headers)
     assert queued.status_code == 202, queued.text
-    task_id = queued.json()["jobs"][0]["task_id"]
+    assert queued.json()["jobs"][0]["status"] == "queued"
+    assert queued.json()["jobs"][0]["task_id"] is None
     again = client.post(path + "/image-generations", json={"mode": "candidate"}, headers=headers)
     assert len(again.json()["jobs"]) == 1
     denied = client.post(
@@ -108,10 +135,22 @@ def test_generation_worker_binds_without_open_drawer(image_api):  # noqa: F811
         factory = create_session_factory(engine)
         projects = ProjectService(AuthService(settings))
         generation = ImageGenerationService(settings, factory, Images(), storage)
+        completions = TextCompletionService(settings, factory, SheetChat())
         images = CharacterImagesService(
-            CharacterService(projects, StoryService(projects, UploadService(settings))), generation
+            CharacterService(projects, StoryService(projects, UploadService(settings))),
+            generation,
+            completions,
         )
         try:
+            async with factory() as session:
+                completion_id = await session.scalar(
+                    select(TextCompletion.id)
+                    .where(TextCompletion.status == "queued")
+                    .order_by(TextCompletion.created_at.desc())
+                )
+            await completions.execute(completion_id)
+            await images.collect(factory)
+            task_id = client.get(path + "/images").json()["jobs"][0]["task_id"]
             await generation.execute(UUID(task_id))
             await images.collect(factory)
             await images.collect(factory)
@@ -125,6 +164,21 @@ def test_generation_worker_binds_without_open_drawer(image_api):  # noqa: F811
     assert len(state["images"]) == 1
     image = state["images"][0]
     assert image["source"] == "ai_generated" and image["is_primary"]
+    first_id = image["id"]
+    first_asset = image["image_url"].split("/")[-2]
+    regenerated = client.post(
+        path + "/image-generations",
+        json={"mode": "candidate"},
+        headers={**h, "Idempotency-Key": str(uuid4())},
+    )
+    assert regenerated.status_code == 202, regenerated.text
+    asyncio.run(work())
+    replaced = client.get(path + "/images").json()
+    assert len(replaced["images"]) == 1
+    assert replaced["images"][0]["id"] != first_id
+    assert replaced["images"][0]["is_primary"]
+    assert client.get(f"/api/v1/projects/{project}/assets/{first_asset}").status_code == 404
+    image = replaced["images"][0]
     assert (
         client.get(root + "/character-graph").json()["characters"][0]["avatar_url"]
         == image["image_url"]
@@ -147,7 +201,6 @@ def test_generation_worker_binds_without_open_drawer(image_api):  # noqa: F811
         headers={**h, "Idempotency-Key": str(uuid4())},
     )
     assert queued.status_code == 202, queued.text
-    task_id = queued.json()["jobs"][0]["task_id"]
     assert client.delete(second_path + "?expected_version=1", headers=h).status_code == 204
     asyncio.run(work())
     assert client.get(second_path + "/images").status_code == 404
@@ -157,8 +210,34 @@ def test_prompt_uses_actual_profile_and_style():
     profile = CharacterInput(
         name="林夕", age="20", profile_data={"appearance": {"发型": {"value": "银色短发"}}}
     )
-    prompt = character_image_prompt(profile, SimpleNamespace(description="水彩插画"), "全身", False)
-    assert all(word in prompt for word in ["银色短发", "水彩插画", "全身", "20"])
+    prompt = character_image_prompt(
+        profile, SimpleNamespace(description="水彩插画"), "全身", False, {"personality": "冷静"}
+    )
+    assert "角色姓名：林夕" in prompt
+    assert "外貌与服装：发型：银色短发" in prompt
+    assert "性格与气质：冷静" in prompt
+    assert "角色背景：无" in prompt
+    assert "视觉风格：水彩插画" in prompt
+    assert "右侧约 60%：紧挨近景的第一张全身图为 0° 正面" in prompt
+    assert "头、胸、髋、膝和脚尖正对镜头" in prompt
+    assert "禁止转头、侧身和三分之四视角" in prompt
+    assert "中间的全身图为 90° 左侧面" in prompt
+    assert "最右的全身图为 180° 背面" in prompt
+
+
+def test_reference_prompt_preserves_layout_and_identity_within_model_limit():
+    profile = CharacterInput(name="林夕")
+    story = SimpleNamespace(description="水彩插画")
+    fields = {"appearance": "银色短发，" + "外套细节" * 300}
+    candidate = character_image_prompt(profile, story, "", False, fields)
+    reference = character_image_prompt(profile, story, "", True, fields)
+
+    assert candidate.split("\n\n", 1)[0] == reference.split("\n\n", 1)[0]
+    assert candidate.endswith("视觉风格：水彩插画") and fields["appearance"] in candidate
+    assert "以输入参考图为人物身份和造型依据" in reference
+    assert "忽略参考图中的构图、姿势、朝向、文字和背景" in reference
+    assert "仅补充参考图中看不到的细节：银色短发" in reference
+    assert len(reference) == 800
 
 
 def test_concurrent_primary_changes_are_serialized(image_api):  # noqa: F811

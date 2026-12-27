@@ -2768,11 +2768,8 @@ export interface components {
              * Format: uuid
              */
             id: string;
-            /**
-             * Task Id
-             * Format: uuid
-             */
-            task_id: string;
+            /** Task Id */
+            task_id?: string | null;
             /** Status */
             status: string;
             /** Error */
