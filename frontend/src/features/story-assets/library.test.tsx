@@ -73,14 +73,14 @@ it("shows an honest empty library and a character image without a story copy", a
   expect(await screen.findAllByText("林夏")).toHaveLength(2);
   expect(screen.getByText("主图")).toBeInTheDocument();
   expect(screen.queryByText("还没有任何资源")).not.toBeInTheDocument();
-  await user.click(screen.getByRole("tab", { name: "分镜" }));
-  expect(await screen.findByText("暂无分镜素材")).toBeInTheDocument();
-  expect(screen.getByText("当你创建分镜参考图后，它们会出现在这里。")).toBeInTheDocument();
+  await user.click(screen.getByRole("tab", { name: "道具" }));
+  expect(await screen.findByText("暂无道具素材")).toBeInTheDocument();
+  expect(screen.getByText("添加道具参考图后，它们会出现在这里。")).toBeInTheDocument();
   await waitFor(() =>
     expect(api.listResources).toHaveBeenCalledWith(
       "p",
       "s",
-      expect.objectContaining({ category: "shot" }),
+      expect.objectContaining({ category: "prop" }),
       expect.anything(),
     ),
   );

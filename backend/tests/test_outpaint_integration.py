@@ -10,9 +10,8 @@ from app.modules.generation.models import GenerationTask
 from app.modules.generation.service import ImageGenerationService
 
 from tests.test_identity_projects import _mutation_headers
-from tests.test_image_actions import b64, picture, setup
+from tests.test_image_actions import b64, picture, setup, wan_config_id
 from tests.test_image_generations import image_api, migrated_database  # noqa: F401
-from tests.test_model_configs import _publish
 from tests.test_native_outpainting import PARAMS
 
 
@@ -21,7 +20,7 @@ from tests.test_native_outpainting import PARAMS
 def test_native_submission_resume_and_no_duplicate_submit(image_api, unknown, operation):  # noqa: F811
     client, settings, storage = image_api
     project = setup(client, settings)
-    model = _publish(client, settings, model_name="wanx2.1-imageedit", capability="image_inpaint")
+    model_id = wan_config_id(client)  # registered by setup
     headers = _mutation_headers(client, settings)
     saved = client.post(
         f"/api/v1/projects/{project}/generation-inputs",
@@ -70,7 +69,7 @@ def test_native_submission_resume_and_no_duplicate_submit(image_api, unknown, op
             await service.execute(task_id)
             async with factory() as session:
                 row = await session.get(GenerationTask, task_id)
-                assert str(row.model_config_id) == model["id"]
+                assert str(row.model_config_id) == model_id
                 assert row.status == "running"
                 assert row.reconciliation_required == unknown
                 assert row.provider_task_id == (None if unknown else "remote-123")
