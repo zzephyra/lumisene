@@ -2685,6 +2685,16 @@ export interface components {
              * @enum {string}
              */
             status: "draft" | "completed";
+            /**
+             * Kind
+             * @default chapter
+             * @enum {string}
+             */
+            kind: "chapter" | "episode";
+            /** Summary References */
+            summary_references?: components["schemas"]["SceneSummaryReference"][];
+            /** Source Chapter Ids */
+            source_chapter_ids?: string[];
         };
         /** ChapterList */
         ChapterList: {
@@ -2718,6 +2728,16 @@ export interface components {
              * @enum {string}
              */
             status: "draft" | "completed";
+            /**
+             * Kind
+             * @default chapter
+             * @enum {string}
+             */
+            kind: "chapter" | "episode";
+            /** Summary References */
+            summary_references?: components["schemas"]["SceneSummaryReference"][];
+            /** Source Chapter Ids */
+            source_chapter_ids?: string[];
             /** Expected Version */
             expected_version: number;
         };
@@ -2736,6 +2756,16 @@ export interface components {
              * @enum {string}
              */
             status: "draft" | "completed";
+            /**
+             * Kind
+             * @default chapter
+             * @enum {string}
+             */
+            kind: "chapter" | "episode";
+            /** Summary References */
+            summary_references?: components["schemas"]["SceneSummaryReference"][];
+            /** Source Chapter Ids */
+            source_chapter_ids?: string[];
             /**
              * Id
              * Format: uuid
@@ -3187,6 +3217,16 @@ export interface components {
              * Format: date-time
              */
             updated_at: string;
+        };
+        /** EpisodeProp */
+        EpisodeProp: {
+            /** Name */
+            name: string;
+            /**
+             * Usage
+             * @default
+             */
+            usage: string;
         };
         /** ExecuteProduction */
         ExecuteProduction: {
@@ -3650,6 +3690,11 @@ export interface components {
              * @default
              */
             instruction: string;
+            /**
+             * Auto Match References
+             * @default false
+             */
+            auto_match_references: boolean;
         };
         /** PlotGenerateInput */
         PlotGenerateInput: {
@@ -3676,7 +3721,11 @@ export interface components {
              * @default outline
              * @enum {string}
              */
-            operation: "outline" | "continue" | "inline_continue" | "polish" | "action" | "dialogue" | "rewrite";
+            operation: "outline" | "episode_plan" | "continue" | "inline_continue" | "polish" | "action" | "dialogue" | "rewrite";
+            /** Episode Id */
+            episode_id?: string | null;
+            /** Scenes Version */
+            scenes_version?: number | null;
             /** Scene Id */
             scene_id?: string | null;
             /** Block Id */
@@ -3714,6 +3763,10 @@ export interface components {
             chapters?: components["schemas"]["GeneratedChapter"][];
             /** Blocks */
             blocks?: components["schemas"]["SceneBlock"][];
+            /** Notes */
+            notes?: string[];
+            /** Props */
+            props?: components["schemas"]["EpisodeProp"][];
         };
         /** Position */
         Position: {
@@ -4833,15 +4886,24 @@ export interface components {
             blocks?: {
                 [key: string]: unknown;
             }[];
+            /**
+             * Location
+             * @default
+             */
+            location: string;
+            suggested_reference?: components["schemas"]["SuggestedSceneReference"] | null;
         };
-        /** StoryInput */
-        StoryInput: {
+        /** StoryCreate */
+        StoryCreate: {
             /** Title */
             title: string;
             /** Description */
             description?: string | null;
             /** Cover Upload Id */
             cover_upload_id?: string | null;
+            visual_style?: components["schemas"]["VisualStyle"] | null;
+            /** Aspect Ratio */
+            aspect_ratio?: ("9:16" | "16:9") | null;
         };
         /** StoryPage */
         StoryPage: {
@@ -4850,7 +4912,10 @@ export interface components {
             /** Next Cursor */
             next_cursor: string | null;
         };
-        /** StoryUpdate */
+        /**
+         * StoryUpdate
+         * @description The frame ratio is fixed at creation, so it is not accepted here.
+         */
         StoryUpdate: {
             /** Title */
             title: string;
@@ -4858,6 +4923,7 @@ export interface components {
             description?: string | null;
             /** Cover Upload Id */
             cover_upload_id?: string | null;
+            visual_style?: components["schemas"]["VisualStyle"] | null;
             /** Expected Version */
             expected_version: number;
         };
@@ -4881,6 +4947,9 @@ export interface components {
             cover_upload_id: string | null;
             /** Cover Url */
             cover_url: string | null;
+            visual_style: components["schemas"]["VisualStyle"] | null;
+            /** Aspect Ratio */
+            aspect_ratio: ("9:16" | "16:9") | null;
             /** Version */
             version: number;
             /**
@@ -4898,6 +4967,23 @@ export interface components {
         SubmitTextCompletionRequest: {
             /** Prompt */
             prompt: string;
+        };
+        /** SuggestedSceneReference */
+        SuggestedSceneReference: {
+            /**
+             * Source
+             * @enum {string}
+             */
+            source: "upload" | "generated";
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Name */
+            name: string;
+            /** Thumbnail Url */
+            thumbnail_url?: string | null;
         };
         /** SyncSource */
         SyncSource: {
@@ -5134,6 +5220,11 @@ export interface components {
             /** Zoom */
             zoom: number;
         };
+        /**
+         * VisualStyle
+         * @enum {string}
+         */
+        VisualStyle: "cinematic_realism" | "urban_realism" | "historical_realism" | "fantasy_realism" | "japanese_anime" | "chinese_anime" | "korean_manhwa" | "american_comic" | "hand_drawn_animation" | "chibi" | "stylized_3d" | "chinese_3d" | "game_cinematic" | "cel_shading" | "ink_wash" | "digital_illustration";
         /** WorkPublication */
         WorkPublication: {
             /**
@@ -5571,7 +5662,9 @@ export interface operations {
     };
     source_api_v1_projects__project_id__productions_source__story_id__get: {
         parameters: {
-            query?: never;
+            query?: {
+                suggest_assets?: boolean;
+            };
             header?: never;
             path: {
                 project_id: string;
@@ -7543,7 +7636,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["StoryInput"];
+                "application/json": components["schemas"]["StoryCreate"];
             };
         };
         responses: {
@@ -7669,7 +7762,9 @@ export interface operations {
     };
     chapters_api_v1_projects__project_id__stories__story_id__plot_chapters_get: {
         parameters: {
-            query?: never;
+            query?: {
+                kind?: "chapter" | "episode";
+            };
             header?: never;
             path: {
                 project_id: string;
@@ -8114,7 +8209,9 @@ export interface operations {
     };
     jobs_api_v1_projects__project_id__stories__story_id__plot_jobs_get: {
         parameters: {
-            query?: never;
+            query?: {
+                episode_id?: string | null;
+            };
             header?: never;
             path: {
                 project_id: string;
@@ -8285,7 +8382,7 @@ export interface operations {
     resources_api_v1_projects__project_id__stories__story_id__resources_get: {
         parameters: {
             query?: {
-                category?: "all" | "character" | "scene" | "shot" | "video" | "document";
+                category?: "all" | "character" | "scene" | "shot" | "video" | "document" | "prop";
                 search?: string;
                 sort?: "newest" | "oldest" | "name";
                 offset?: number;

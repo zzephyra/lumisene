@@ -33,7 +33,7 @@ def plan_prompt(
     }
     context = json.dumps(narrative, ensure_ascii=False)
     # Do not silently lose later chapters. Users must scope long scripts explicitly.
-    if len(context) > 7000:
+    if len(context) > 20000:
         raise ValidationError(
             "剧本资料超过当前规划模型的上下文预算，请减少本次制作的章节或场景范围后生成"
         )

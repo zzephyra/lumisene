@@ -2,10 +2,14 @@
 
 from datetime import UTC, datetime
 
-from sqlalchemy import select
-
 from app.core.errors import NotFoundError, ValidationError, VersionConflictError
-from app.modules.storyline.models import Chapter, PlotState, Scene
+from app.modules.storyline.domain import (
+    MAX_ITEMS,
+    check_scene_people,
+    check_summary_people,
+    check_version,
+)
+from app.modules.storyline.models import Chapter, Scene
 from app.modules.storyline.repository import PlotRepository
 from app.modules.storyline.schemas import (
     ChapterList,
@@ -32,11 +36,6 @@ class StorylineService:
         if row is None:
             raise NotFoundError("章节或场景不存在")
         return row
-
-    @staticmethod
-    def version(row, expected):
-        if row.version != expected:
-            raise VersionConflictError("内容已被更新，请保留草稿并重新载入")
 
     async def production_snapshot(self, uow, actor, project, story):
         """Read a consistent writing snapshot under the same lock used by writers."""
@@ -65,12 +64,10 @@ class StorylineService:
             ],
         }
 
-    async def chapters(self, uow, actor, project, story):
+    async def chapters(self, uow, actor, project, story, kind="chapter"):
         await self.authorize(uow, actor, project, story)
-        state = await uow.session.scalar(
-            select(PlotState).where(PlotState.project_id == project, PlotState.story_id == story)
-        )
-        rows = await self.repo.rows(uow.session, Chapter, project, story)
+        state = await self.repo.state(uow.session, project, story)
+        rows = await self.repo.rows(uow.session, Chapter, project, story, kind=kind)
         scenes = await self.repo.rows(uow.session, Scene, project, story)
         return ChapterList(
             version=state.version if state else 1,
@@ -113,27 +110,54 @@ class StorylineService:
 
     async def validate_scene(self, uow, actor, project, story, payload, old=None):
         graph = await self.characters.graph(uow, actor, project, story)
-        allowed = {str(c.id) for c in graph.characters}
-        # Deleted references may survive unchanged; newly introduced foreign IDs never may.
-        old_ids = set(old.character_ids) if old else set()
-        old_blocks = {b["id"]: b for b in old.blocks} if old else {}
-        if any(str(c) not in allowed | old_ids for c in payload.character_ids):
-            raise ValidationError("出场人物必须属于当前剧本")
-        old_mentions = {
-            item["character_id"]
-            for item in (old.summary_references if old else [])
-            if item["kind"] == "character"
-        }
-        if any(
-            ref.character_id and str(ref.character_id) not in allowed | old_mentions
-            for ref in payload.summary_references
+        check_scene_people(payload, old, {str(c.id) for c in graph.characters})
+
+    async def validate_chapter(self, uow, actor, project, story, payload, row, kind):
+        if kind != "episode":
+            if payload.source_chapter_ids or payload.summary_references:
+                raise ValidationError("请在分集大纲中使用来源章节和行内引用")
+            return
+        if payload.summary_references:
+            graph = await self.characters.graph(uow, actor, project, story)
+            check_summary_people(payload, row, {str(c.id) for c in graph.characters})
+        if payload.source_chapter_ids:
+            chapters = await self.repo.rows(uow.session, Chapter, project, story, kind="chapter")
+            allowed = {str(c.id) for c in chapters} | set(row.source_chapter_ids if row else [])
+            if any(str(identity) not in allowed for identity in payload.source_chapter_ids):
+                raise ValidationError("来源章节必须属于当前故事")
+
+    @staticmethod
+    def _changes(payload, row, kind) -> dict:
+        """Omitted references and sources keep what is already stored."""
+        values = payload.model_dump(mode="json", exclude={"expected_version"})
+        if kind:
+            values["kind"] = kind
+            if row and "source_chapter_ids" not in payload.model_fields_set:
+                values.pop("source_chapter_ids")
+        if (
+            row
+            and "summary_references" not in payload.model_fields_set
+            and row.summary == payload.summary
         ):
-            raise ValidationError("场景内容引用的人物必须属于当前剧本")
-        for block in payload.blocks:
-            if block.character_id and str(block.character_id) not in allowed:
-                previous = old_blocks.get(str(block.id), {})
-                if previous.get("character_id") != str(block.character_id):
-                    raise ValidationError("对白人物必须属于当前剧本")
+            values.pop("summary_references")
+        values["title"] = values["title"].strip()
+        if not values["title"]:
+            raise ValidationError("标题不能为空")
+        return values
+
+    async def _append(self, uow, model, project, story, values, collection):
+        rows = await self.repo.rows(uow.session, model, project, story, **collection)
+        if len(rows) >= MAX_ITEMS:
+            raise ValidationError(f"当前集合最多 {MAX_ITEMS} 项")
+        row = model(
+            project_id=project,
+            story_id=story,
+            order_index=max((r.order_index for r in rows), default=-1) + 1,
+            version=1,
+            **{**values, **collection},
+        )
+        uow.session.add(row)
+        return row
 
     async def save(
         self,
@@ -151,43 +175,27 @@ class StorylineService:
         model = Scene if scene else Chapter
         row = await self.required(uow, model, project, story, identity) if identity else None
         if row:
-            self.version(row, payload.expected_version)
+            check_version(row, payload.expected_version)
+        kind = None
         if scene:
             parent = await self.required(
                 uow, Chapter, project, story, row.chapter_id if row else chapter
             )
             await self.validate_scene(uow, actor, project, story, payload, row)
-        values = payload.model_dump(mode="json", exclude={"expected_version"})
-        if (
-            scene
-            and row
-            and "summary_references" not in payload.model_fields_set
-            and row.summary == payload.summary
-        ):
-            values.pop("summary_references")
-        values["title"] = values["title"].strip()
-        if not values["title"]:
-            raise ValidationError("标题不能为空")
+        else:
+            kind = row.kind if row else payload.kind
+            if row and "kind" in payload.model_fields_set and payload.kind != kind:
+                raise ValidationError("已保存的章节和分集类型不可转换")
+            await self.validate_chapter(uow, actor, project, story, payload, row, kind)
+        values = self._changes(payload, row, kind)
         if row:
             for key, value in values.items():
                 setattr(row, key, value)
             row.version += 1
             row.updated_at = datetime.now(UTC)
         else:
-            rows = await self.repo.rows(
-                uow.session, model, project, story, **({"chapter_id": chapter} if scene else {})
-            )
-            if len(rows) >= 300:
-                raise ValidationError("当前集合最多 300 项")
-            row = model(
-                project_id=project,
-                story_id=story,
-                order_index=max((r.order_index for r in rows), default=-1) + 1,
-                version=1,
-                **values,
-                **({"chapter_id": chapter} if scene else {}),
-            )
-            uow.session.add(row)
+            collection = {"chapter_id": chapter} if scene else {"kind": kind}
+            row = await self._append(uow, model, project, story, values, collection)
             if scene:
                 parent.scenes_version += 1
             else:
@@ -200,7 +208,7 @@ class StorylineService:
     async def delete(self, uow, actor, project, story, identity, version, scene=False):
         state = await self.authorize(uow, actor, project, story, True)
         row = await self.required(uow, Scene if scene else Chapter, project, story, identity)
-        self.version(row, version)
+        check_version(row, version)
         if scene:
             parent = await self.required(uow, Chapter, project, story, row.chapter_id)
             parent.scenes_version += 1
@@ -220,7 +228,7 @@ class StorylineService:
             Scene if chapter else Chapter,
             project,
             story,
-            **({"chapter_id": chapter} if chapter else {}),
+            **({"chapter_id": chapter} if chapter else {"kind": "chapter"}),
         )
         if len(payload.ids) != len(rows) or set(payload.ids) != {r.id for r in rows}:
             raise ValidationError("排序必须包含当前列表所有项目且不可重复")

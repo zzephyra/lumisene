@@ -57,6 +57,7 @@ export async function saveSkill(draft: SkillDraft, row?: Skill) {
     await apiRequest({
       path: `/api/v1/admin/skills${row ? `/${row.id}` : ""}`,
       method: row ? "PATCH" : "POST",
+      csrf: true,
       body: row
         ? {
             runtime_key: draft.runtime_key ?? null,
@@ -80,6 +81,7 @@ export async function operateSkill(row: Skill, action: "toggle" | "delete") {
       : {
           path: `/api/v1/admin/skills/${row.id}`,
           method: "PATCH",
+          csrf: true,
           body: {
             runtime_key: row.runtime_key ?? null,
             name: row.name,

@@ -38,6 +38,12 @@ qianwen:
       capabilities: [text_to_image]
       parameters:
         sizes: ["1024x1024", "1280x720", "720x1280"]
+    qwen-image-2.1-pro:
+      alias: {zh: 千问图像 2.1 Pro, en: Qwen Image 2.1 Pro}
+      capabilities: [text_to_image]
+      inputs: [text, image]
+      parameters:
+        sizes: ["1024x1024", "2048x2048", "2048x1152", "1152x2048"]
     qwen-image-3.0:
       alias:
         zh: 千问图像 3.0

@@ -1,12 +1,20 @@
 import { Check, ChevronDown } from "lucide-react";
-import { useRef, useState } from "react";
+import { Fragment, useRef, useState } from "react";
 
 import { cn } from "../../lib/cn";
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "./dropdown-menu";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuTrigger,
+} from "./dropdown-menu";
 
 export type SelectOption = {
   value: string;
   label: string;
+  /** Consecutive options with the same group share one heading. */
+  group?: string;
 };
 
 export function Select({
@@ -65,21 +73,25 @@ export function Select({
         side={side}
         style={menuWidth ? { minWidth: menuWidth, zIndex: 80 } : { zIndex: 80 }}
       >
-        {options.map((option) => {
+        {options.map((option, index) => {
           const active = option.value === value;
           return (
-            <DropdownMenuItem
-              className="justify-between"
-              key={option.value}
-              onSelect={() => onChange(option.value)}
-            >
-              <span className="truncate">{option.label}</span>
-              {active ? (
-                <Check aria-hidden className="shrink-0 text-primary" size={16} />
-              ) : (
-                <span aria-hidden className="w-4 shrink-0" />
+            <Fragment key={option.value}>
+              {option.group && option.group !== options[index - 1]?.group && (
+                <DropdownMenuLabel className="px-3 pt-2">{option.group}</DropdownMenuLabel>
               )}
-            </DropdownMenuItem>
+              <DropdownMenuItem
+                className="justify-between"
+                onSelect={() => onChange(option.value)}
+              >
+                <span className="truncate">{option.label}</span>
+                {active ? (
+                  <Check aria-hidden className="shrink-0 text-primary" size={16} />
+                ) : (
+                  <span aria-hidden className="w-4 shrink-0" />
+                )}
+              </DropdownMenuItem>
+            </Fragment>
           );
         })}
       </DropdownMenuContent>

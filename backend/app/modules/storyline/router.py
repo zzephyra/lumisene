@@ -1,4 +1,4 @@
-from typing import Annotated
+from typing import Annotated, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Header, Query, Response
@@ -45,9 +45,14 @@ AIDep = Annotated[PlotAIService, Depends(ai)]
 
 @router.get("/chapters", response_model=ChapterList)
 async def chapters(
-    project_id: UUID, story_id: UUID, principal: PrincipalDep, uow: UowDep, service: PlotDep
+    project_id: UUID,
+    story_id: UUID,
+    principal: PrincipalDep,
+    uow: UowDep,
+    service: PlotDep,
+    kind: Literal["chapter", "episode"] = "chapter",
 ):
-    return await service.chapters(uow, principal.user_id, project_id, story_id)
+    return await service.chapters(uow, principal.user_id, project_id, story_id, kind)
 
 
 @router.post("/chapters", response_model=ChapterView, status_code=201)
@@ -209,9 +214,14 @@ async def delete_scene(
 
 @router.get("/jobs", response_model=list[PlotJobView])
 async def jobs(
-    project_id: UUID, story_id: UUID, principal: PrincipalDep, uow: UowDep, service: AIDep
+    project_id: UUID,
+    story_id: UUID,
+    principal: PrincipalDep,
+    uow: UowDep,
+    service: AIDep,
+    episode_id: UUID | None = None,
 ):
-    return await service.jobs(uow, principal.user_id, project_id, story_id)
+    return await service.jobs(uow, principal.user_id, project_id, story_id, episode_id)
 
 
 @router.post("/jobs", response_model=PlotJobView, status_code=202)

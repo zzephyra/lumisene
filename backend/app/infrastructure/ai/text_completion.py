@@ -15,7 +15,7 @@ from app.core.errors import ApplicationError, NotFoundError, ValidationError
 from app.core.logging import get_logger
 from app.infrastructure.ai.adapters.openai_compatible import OpenAICompatibleChat
 from app.infrastructure.ai.catalog import require_assigned
-from app.infrastructure.ai.domain import PROMPT_MAX_LENGTH
+from app.infrastructure.ai.domain import TEXT_COMPLETION_PROMPT_MAX
 from app.infrastructure.ai.models import ModelConfig, TextCompletion
 from app.infrastructure.db.session import UnitOfWork
 
@@ -47,9 +47,10 @@ class TextCompletionService:
         project_id: UUID,
         actor_id: UUID,
         prompt: str,
+        max_length: int = TEXT_COMPLETION_PROMPT_MAX,
         commit: bool = True,
     ) -> TextCompletion:
-        cleaned = _clean_prompt(prompt)
+        cleaned = _clean_prompt(prompt, max_length)
         config = await require_assigned(uow.session, "text_generation")
         if self.settings.model_endpoint(config.secret_ref) is None:
             raise ValidationError("Secret reference is not configured")
@@ -196,10 +197,10 @@ class TextCompletionService:
         return self.session_factory
 
 
-def _clean_prompt(value: str) -> str:
+def _clean_prompt(value: str, max_length: int) -> str:
     cleaned = value.strip()
-    if not 1 <= len(cleaned) <= PROMPT_MAX_LENGTH:
-        raise ValidationError("Prompt must be 1-10000 characters")
+    if not 1 <= len(cleaned) <= max_length:
+        raise ValidationError(f"Prompt must be 1-{max_length} characters")
     return cleaned
 
 

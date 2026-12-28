@@ -766,6 +766,16 @@
               "format": "uuid",
               "title": "Story Id"
             }
+          },
+          {
+            "name": "suggest_assets",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false,
+              "title": "Suggest Assets"
+            }
           }
         ],
         "responses": {
@@ -4599,7 +4609,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/StoryInput"
+                "$ref": "#/components/schemas/StoryCreate"
               }
             }
           }
@@ -4822,6 +4832,20 @@
               "type": "string",
               "format": "uuid",
               "title": "Story Id"
+            }
+          },
+          {
+            "name": "kind",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "chapter",
+                "episode"
+              ],
+              "type": "string",
+              "default": "chapter",
+              "title": "Kind"
             }
           }
         ],
@@ -5642,6 +5666,23 @@
               "format": "uuid",
               "title": "Story Id"
             }
+          },
+          {
+            "name": "episode_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Episode Id"
+            }
           }
         ],
         "responses": {
@@ -5963,7 +6004,8 @@
                 "scene",
                 "shot",
                 "video",
-                "document"
+                "document",
+                "prop"
               ],
               "type": "string",
               "default": "all",
@@ -11165,6 +11207,32 @@
             ],
             "title": "Status",
             "default": "draft"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "chapter",
+              "episode"
+            ],
+            "title": "Kind",
+            "default": "chapter"
+          },
+          "summary_references": {
+            "items": {
+              "$ref": "#/components/schemas/SceneSummaryReference"
+            },
+            "type": "array",
+            "maxItems": 4000,
+            "title": "Summary References"
+          },
+          "source_chapter_ids": {
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "type": "array",
+            "maxItems": 12,
+            "title": "Source Chapter Ids"
           }
         },
         "type": "object",
@@ -11248,6 +11316,32 @@
             "title": "Status",
             "default": "draft"
           },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "chapter",
+              "episode"
+            ],
+            "title": "Kind",
+            "default": "chapter"
+          },
+          "summary_references": {
+            "items": {
+              "$ref": "#/components/schemas/SceneSummaryReference"
+            },
+            "type": "array",
+            "maxItems": 4000,
+            "title": "Summary References"
+          },
+          "source_chapter_ids": {
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "type": "array",
+            "maxItems": 12,
+            "title": "Source Chapter Ids"
+          },
           "expected_version": {
             "type": "integer",
             "minimum": 1.0,
@@ -11283,6 +11377,32 @@
             ],
             "title": "Status",
             "default": "draft"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "chapter",
+              "episode"
+            ],
+            "title": "Kind",
+            "default": "chapter"
+          },
+          "summary_references": {
+            "items": {
+              "$ref": "#/components/schemas/SceneSummaryReference"
+            },
+            "type": "array",
+            "maxItems": 4000,
+            "title": "Summary References"
+          },
+          "source_chapter_ids": {
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "type": "array",
+            "maxItems": 12,
+            "title": "Source Chapter Ids"
           },
           "id": {
             "type": "string",
@@ -12275,6 +12395,28 @@
           "updated_at"
         ],
         "title": "DocumentResponse"
+      },
+      "EpisodeProp": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 80,
+            "minLength": 1,
+            "title": "Name"
+          },
+          "usage": {
+            "type": "string",
+            "maxLength": 180,
+            "title": "Usage",
+            "default": ""
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "name"
+        ],
+        "title": "EpisodeProp"
       },
       "ExecuteProduction": {
         "properties": {
@@ -13481,6 +13623,11 @@
             "maxLength": 1000,
             "title": "Instruction",
             "default": ""
+          },
+          "auto_match_references": {
+            "type": "boolean",
+            "title": "Auto Match References",
+            "default": false
           }
         },
         "additionalProperties": false,
@@ -13524,6 +13671,7 @@
             "type": "string",
             "enum": [
               "outline",
+              "episode_plan",
               "continue",
               "inline_continue",
               "polish",
@@ -13533,6 +13681,30 @@
             ],
             "title": "Operation",
             "default": "outline"
+          },
+          "episode_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Episode Id"
+          },
+          "scenes_version": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Scenes Version"
           },
           "scene_id": {
             "anyOf": [
@@ -13658,6 +13830,23 @@
             "type": "array",
             "maxItems": 100,
             "title": "Blocks"
+          },
+          "notes": {
+            "items": {
+              "type": "string",
+              "maxLength": 300
+            },
+            "type": "array",
+            "maxItems": 8,
+            "title": "Notes"
+          },
+          "props": {
+            "items": {
+              "$ref": "#/components/schemas/EpisodeProp"
+            },
+            "type": "array",
+            "maxItems": 12,
+            "title": "Props"
           }
         },
         "additionalProperties": false,
@@ -16163,6 +16352,21 @@
             },
             "type": "array",
             "title": "Blocks"
+          },
+          "location": {
+            "type": "string",
+            "title": "Location",
+            "default": ""
+          },
+          "suggested_reference": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SuggestedSceneReference"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "additionalProperties": false,
@@ -16174,7 +16378,7 @@
         ],
         "title": "SourceScene"
       },
-      "StoryInput": {
+      "StoryCreate": {
         "properties": {
           "title": {
             "type": "string",
@@ -16205,6 +16409,31 @@
               }
             ],
             "title": "Cover Upload Id"
+          },
+          "visual_style": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/VisualStyle"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "aspect_ratio": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "9:16",
+                  "16:9"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Aspect Ratio"
           }
         },
         "additionalProperties": false,
@@ -16212,7 +16441,7 @@
         "required": [
           "title"
         ],
-        "title": "StoryInput"
+        "title": "StoryCreate"
       },
       "StoryPage": {
         "properties": {
@@ -16274,6 +16503,16 @@
             ],
             "title": "Cover Upload Id"
           },
+          "visual_style": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/VisualStyle"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "expected_version": {
             "type": "integer",
             "minimum": 1.0,
@@ -16286,7 +16525,8 @@
           "title",
           "expected_version"
         ],
-        "title": "StoryUpdate"
+        "title": "StoryUpdate",
+        "description": "The frame ratio is fixed at creation, so it is not accepted here."
       },
       "StoryView": {
         "properties": {
@@ -16338,6 +16578,31 @@
             ],
             "title": "Cover Url"
           },
+          "visual_style": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/VisualStyle"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "aspect_ratio": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "9:16",
+                  "16:9"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Aspect Ratio"
+          },
           "version": {
             "type": "integer",
             "title": "Version"
@@ -16361,6 +16626,8 @@
           "description",
           "cover_upload_id",
           "cover_url",
+          "visual_style",
+          "aspect_ratio",
           "version",
           "created_at",
           "updated_at"
@@ -16380,6 +16647,46 @@
           "prompt"
         ],
         "title": "SubmitTextCompletionRequest"
+      },
+      "SuggestedSceneReference": {
+        "properties": {
+          "source": {
+            "type": "string",
+            "enum": [
+              "upload",
+              "generated"
+            ],
+            "title": "Source"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "thumbnail_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Thumbnail Url"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "source",
+          "id",
+          "name"
+        ],
+        "title": "SuggestedSceneReference"
       },
       "SyncSource": {
         "properties": {
@@ -17004,6 +17311,28 @@
           "zoom"
         ],
         "title": "Viewport"
+      },
+      "VisualStyle": {
+        "type": "string",
+        "enum": [
+          "cinematic_realism",
+          "urban_realism",
+          "historical_realism",
+          "fantasy_realism",
+          "japanese_anime",
+          "chinese_anime",
+          "korean_manhwa",
+          "american_comic",
+          "hand_drawn_animation",
+          "chibi",
+          "stylized_3d",
+          "chinese_3d",
+          "game_cinematic",
+          "cel_shading",
+          "ink_wash",
+          "digital_illustration"
+        ],
+        "title": "VisualStyle"
       },
       "WorkPublication": {
         "properties": {

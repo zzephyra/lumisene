@@ -180,6 +180,10 @@ export const defaultSettings: Settings = {
   dialogue_retention: "core",
   allow_transitions: false,
 };
+/** Stories created with a ratio fix it for every production made from them. */
+export function hasStoryRatio(snapshot: Record<string, unknown> | undefined) {
+  return isRecord(snapshot?.story) && !!snapshot.story.aspect_ratio;
+}
 export function resolveSettings(
   value: Partial<Settings> | null | undefined,
 ): Settings {

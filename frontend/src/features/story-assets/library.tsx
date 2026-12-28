@@ -29,9 +29,10 @@ const TABS: { id: LibraryCategory; label: string }[] = [
   { id: "all", label: "全部" },
   { id: "character", label: "人物" },
   { id: "scene", label: "场景" },
-  { id: "shot", label: "分镜" },
-  { id: "video", label: "视频" },
-  { id: "document", label: "文档" },
+  { id: "prop", label: "道具" },
+  // { id: "shot", label: "分镜" },
+  // { id: "video", label: "视频" },
+  // { id: "document", label: "文档" },
 ];
 
 export function StoryAssetLibrary({ projectId, storyId }: { projectId: string; storyId: string }) {
@@ -154,7 +155,6 @@ export function StoryAssetLibrary({ projectId, storyId }: { projectId: string; s
       <header className="story-library-head">
         <div>
           <h2>资源库</h2>
-          <p>管理当前剧本的视觉素材与参考资料</p>
         </div>
         <Button onClick={() => openUpload()}>+ 添加资源</Button>
       </header>
@@ -424,6 +424,10 @@ const EMPTY: Record<LibraryCategory, { title: string; detail: string }> = {
   document: {
     title: "暂无文档",
     detail: "上传 PDF、TXT 或 Markdown 后，它们会出现在这里。",
+  },
+  prop: {
+    title: "暂无道具素材",
+    detail: "添加道具参考图后，它们会出现在这里。",
   },
 };
 

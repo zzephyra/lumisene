@@ -23,6 +23,7 @@ from app.modules.generation.deletion import AssetDeletionService
 from app.modules.generation.inputs import GenerationInputService
 from app.modules.generation.service import ImageGenerationService
 from app.modules.settings.service import SettingsService
+from app.modules.stories.styles import style_name
 
 SHEET_FIELDS = (
     "character_name",
@@ -110,6 +111,7 @@ def character_sheet_source(character, story, instruction: str) -> dict[str, str]
         "personality": _fact_text(profile, "personality"),
         "background": _fact_text(profile, "background"),
         "story": _text(getattr(story, "description", "")),
+        "visual_style": style_name(getattr(story, "visual_style", None)),
         "instruction": _text(instruction),
     }
 

@@ -21,6 +21,11 @@ class MediaReference(Strict):
     id: UUID
 
 
+class SuggestedSceneReference(MediaReference):
+    name: str
+    thumbnail_url: str | None = None
+
+
 class ProductionSettings(Strict):
     wizard_step: int = Field(default=0, ge=0, le=5)
     audio_mode: Literal["source", "silent"] = "source"
@@ -52,6 +57,8 @@ class SourceScene(Strict):
     version: int
     character_ids: list[UUID] = Field(default_factory=list)
     blocks: list[dict] = Field(default_factory=list)
+    location: str = ""
+    suggested_reference: SuggestedSceneReference | None = None
 
 
 class SourceChapter(Strict):
@@ -153,6 +160,7 @@ class PlanInput(Strict):
     shot_id: UUID | None = None
     expected_version: int = Field(ge=1)
     instruction: str = Field(default="", max_length=1000)
+    auto_match_references: bool = False
 
 
 class GenerateShot(Strict):

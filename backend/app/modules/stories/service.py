@@ -7,7 +7,13 @@ from app.modules.projects.domain import decode_cursor, encode_cursor, normalize_
 from app.modules.projects.service import ProjectService
 from app.modules.stories.models import Story
 from app.modules.stories.repository import StoryRepository
-from app.modules.stories.schemas import StoryInput, StoryPage, StoryUpdate, StoryView
+from app.modules.stories.schemas import (
+    StoryCreate,
+    StoryInput,
+    StoryPage,
+    StoryUpdate,
+    StoryView,
+)
 from app.modules.uploads.service import UploadService
 
 
@@ -60,7 +66,7 @@ class StoryService:
         return self._view(row, covers)
 
     async def create(
-        self, uow: UnitOfWork, actor: UUID, project: UUID, payload: StoryInput
+        self, uow: UnitOfWork, actor: UUID, project: UUID, payload: StoryCreate
     ) -> StoryView:
         await self.projects.authorize_content_write(uow, actor, project)
         title, description = self._text(payload)
@@ -71,6 +77,8 @@ class StoryService:
             title=title,
             description=description,
             cover_upload_id=cover,
+            visual_style=payload.visual_style,
+            aspect_ratio=payload.aspect_ratio,
             version=1,
             created_at=now,
             updated_at=now,
@@ -100,6 +108,9 @@ class StoryService:
         row.title = title
         row.description = description
         row.cover_upload_id = cover
+        # Older clients do not send this field; that must not erase the choice.
+        if "visual_style" in payload.model_fields_set:
+            row.visual_style = payload.visual_style
         row.version += 1
         row.updated_at = datetime.now(UTC)
         await uow.session.flush()
@@ -149,6 +160,8 @@ class StoryService:
             description=row.description,
             cover_upload_id=row.cover_upload_id,
             cover_url=covers.get(row.cover_upload_id) if row.cover_upload_id else None,
+            visual_style=row.visual_style,
+            aspect_ratio=row.aspect_ratio,
             version=row.version,
             created_at=row.created_at,
             updated_at=row.updated_at,

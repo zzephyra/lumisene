@@ -154,8 +154,18 @@ class DashScopeVideo:
             raise ProviderTimeout("The model provider submission outcome is unknown")
         if status == 429:
             raise RateLimitError("The model provider is rate limiting requests")
-        if status in {401, 403}:
+        if status == 401:
             raise ProviderError("The model provider rejected the server credential")
+        if status == 403:
+            if isinstance(body, dict) and body.get("code") == "AllocationQuota.FreeTierOnly":
+                raise ProviderError(
+                    "百炼视频模型的免费额度已用完，且当前仅允许使用免费额度。"
+                    "请管理员在百炼控制台检查「免费额度用完即停」设置，"
+                    "或在平台后台改用有可用额度的兼容视频模型。"
+                )
+            raise ProviderError(
+                "百炼拒绝访问视频模型（HTTP 403）。请管理员检查模型授权和服务开通状态。"
+            )
         return status, body
 
     async def _download(self, url: str) -> tuple[bytes, str]:

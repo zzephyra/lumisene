@@ -8,6 +8,8 @@ from app.core.errors import ValidationError
 
 MAX_MODEL_CONFIGS = 200
 PROMPT_MAX_LENGTH = 10_000
+# Server-assembled text prompts carry templates and story context on top of user input.
+TEXT_COMPLETION_PROMPT_MAX = 30_000
 TEXT_COMPLETION_CONTENT_MAX = 100_000
 IMAGE_BYTES_MAX = 20 * 1024 * 1024
 QWEN_REFERENCE_EDIT_MODELS = frozenset(

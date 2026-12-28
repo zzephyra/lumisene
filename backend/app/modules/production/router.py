@@ -199,9 +199,16 @@ async def remove(
 
 @router.get("/source/{story_id}", response_model=ProductionSource)
 async def source(
-    project_id: UUID, story_id: UUID, uow: UowDep, principal: PrincipalDep, service: Service
+    project_id: UUID,
+    story_id: UUID,
+    uow: UowDep,
+    principal: PrincipalDep,
+    service: Service,
+    suggest_assets: bool = False,
 ):
-    return await ProductionSources(service).source(uow, principal.user_id, project_id, story_id)
+    return await ProductionSources(service).source(
+        uow, principal.user_id, project_id, story_id, suggest_assets=suggest_assets
+    )
 
 
 @router.put("/{production_id}/settings", response_model=ProductionView)
@@ -298,9 +305,7 @@ async def batch_delete(
     principal: MutationDep,
     service: Service,
 ):
-    return await service.delete_many(
-        uow, principal.user_id, project_id, story_id, payload.ids
-    )
+    return await service.delete_many(uow, principal.user_id, project_id, story_id, payload.ids)
 
 
 @story_router.get("", response_model=list[ProductionView])

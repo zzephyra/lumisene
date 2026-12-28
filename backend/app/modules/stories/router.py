@@ -4,7 +4,7 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, Query, Response
 
 from app.api.deps import MutationDep, PrincipalDep, ProjectServiceDep, UowDep, UploadServiceDep
-from app.modules.stories.schemas import StoryInput, StoryPage, StoryUpdate, StoryView
+from app.modules.stories.schemas import StoryCreate, StoryPage, StoryUpdate, StoryView
 from app.modules.stories.service import StoryService
 
 router = APIRouter(prefix="/api/v1/projects/{project_id}", tags=["stories"])
@@ -34,7 +34,7 @@ async def list_stories(
 @router.post("/stories", response_model=StoryView, status_code=201)
 async def create_story(
     project_id: UUID,
-    payload: StoryInput,
+    payload: StoryCreate,
     uow: UowDep,
     principal: MutationDep,
     stories: Service,

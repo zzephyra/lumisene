@@ -5,6 +5,7 @@ from uuid import UUID
 from sqlalchemy import (
     BigInteger,
     Boolean,
+    CheckConstraint,
     ForeignKey,
     ForeignKeyConstraint,
     String,
@@ -37,11 +38,15 @@ class Chapter(UUIDPrimaryKeyMixin, TimestampMixin, Base):
             ["project_id", "story_id"], ["stories.project_id", "stories.id"], ondelete="CASCADE"
         ),
         UniqueConstraint("project_id", "story_id", "id"),
+        CheckConstraint("kind IN ('chapter', 'episode')", name="plot_chapter_kind"),
     )
     project_id: Mapped[UUID] = mapped_column(nullable=False)
     story_id: Mapped[UUID] = mapped_column(nullable=False)
     title: Mapped[str] = mapped_column(String(120))
     summary: Mapped[str] = mapped_column(Text, default="")
+    kind: Mapped[str] = mapped_column(String(16), default="chapter", server_default="chapter")
+    summary_references: Mapped[list] = mapped_column(JSONB, default=list, server_default="[]")
+    source_chapter_ids: Mapped[list] = mapped_column(JSONB, default=list, server_default="[]")
     status: Mapped[str] = mapped_column(String(16), default="draft")
     order_index: Mapped[int] = mapped_column(default=0)
     version: Mapped[int] = mapped_column(BigInteger, default=1)

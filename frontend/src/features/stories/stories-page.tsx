@@ -1,7 +1,7 @@
 import { useInfiniteQuery, useQueryClient } from "@tanstack/react-query";
 import { Ellipsis, Plus } from "lucide-react";
 import { useState, type ReactNode } from "react";
-import { Link } from "react-router";
+import { Link, useNavigate } from "react-router";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -25,13 +25,16 @@ import {
   listStories,
   updateStory,
   type Story,
+  type StoryCreate,
   type StoryInput,
 } from "./api";
+import { CreateStoryDialog } from "./create-story-dialog";
 import { StoryCover } from "./story-cover";
 import { StoryDialog } from "./story-dialog";
 
 export function StoriesPage({ projectId }: { projectId: string }) {
   const queryClient = useQueryClient();
+  const navigate = useNavigate();
   const query = useInfiniteQuery({
     queryKey: ["projects", projectId, "stories"],
     queryFn: ({ pageParam, signal }) =>
@@ -39,29 +42,48 @@ export function StoriesPage({ projectId }: { projectId: string }) {
     initialPageParam: null as string | null,
     getNextPageParam: (page) => page.next_cursor,
   });
-  const [editing, setEditing] = useState<Story | null | undefined>(undefined);
+  const [creating, setCreating] = useState(false);
+  const [editing, setEditing] = useState<Story | null>(null);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
   const [removing, setRemoving] = useState<Story | null>(null);
 
   const stories = query.data?.pages.flatMap((page) => page.items) ?? [];
 
-  async function save(value: StoryInput) {
+  async function create(value: StoryCreate) {
     setPending(true);
     setError("");
     try {
-      if (editing) {
-        await updateStory(projectId, editing.id, {
-          ...value,
-          expected_version: editing.version,
-        });
-      } else {
-        await createStory(projectId, value);
-      }
+      const story = await createStory(projectId, value);
+      queryClient.setQueryData(
+        ["projects", projectId, "stories", story.id],
+        story,
+      );
+      void queryClient.invalidateQueries({
+        queryKey: ["projects", projectId, "stories"],
+        exact: true,
+      });
+      void navigate(`/projects/${projectId}/stories/${story.id}`);
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "创建失败");
+    } finally {
+      setPending(false);
+    }
+  }
+
+  async function save(value: StoryInput) {
+    if (!editing) return;
+    setPending(true);
+    setError("");
+    try {
+      await updateStory(projectId, editing.id, {
+        ...value,
+        expected_version: editing.version,
+      });
       await queryClient.invalidateQueries({
         queryKey: ["projects", projectId, "stories"],
       });
-      setEditing(undefined);
+      setEditing(null);
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "保存失败");
       if (isApiError(reason) && reason.code === "version_conflict") {
@@ -99,7 +121,7 @@ export function StoriesPage({ projectId }: { projectId: string }) {
         <Button
           onClick={() => {
             setError("");
-            setEditing(null);
+            setCreating(true);
           }}
         >
           <Plus size={16} /> 新建故事
@@ -134,7 +156,7 @@ export function StoriesPage({ projectId }: { projectId: string }) {
             className="mt-4"
             onClick={() => {
               setError("");
-              setEditing(null);
+              setCreating(true);
             }}
           >
             新建故事
@@ -204,23 +226,33 @@ export function StoriesPage({ projectId }: { projectId: string }) {
           </Button>
         </div>
       )}
-      {error && editing === undefined && (
+      {error && !creating && !editing && (
         <p className="mt-4 text-sm text-danger" role="alert">
           {error}
         </p>
       )}
+      <CreateStoryDialog
+        error={error}
+        onClose={() => {
+          setCreating(false);
+          setError("");
+        }}
+        onSubmit={(value) => void create(value)}
+        open={creating}
+        pending={pending}
+      />
       <StoryDialog
-        error={editing === undefined ? "" : error}
+        error={error}
         onClose={() => {
           if (!pending) {
-            setEditing(undefined);
+            setEditing(null);
             setError("");
           }
         }}
         onSubmit={(value) => void save(value)}
-        open={editing !== undefined}
+        open={editing !== null}
         pending={pending}
-        story={editing ?? null}
+        story={editing}
       />
       <AlertDialog
         open={removing !== null}

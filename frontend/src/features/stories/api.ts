@@ -1,5 +1,6 @@
 import { ApiError, apiRequest } from "../../lib/api";
 import { isRecord } from "../../lib/record";
+import type { StoryRatio, VisualStyle } from "./visual-styles";
 
 export type Story = {
   id: string;
@@ -8,6 +9,8 @@ export type Story = {
   description: string | null;
   cover_upload_id: string | null;
   cover_url: string | null;
+  visual_style: VisualStyle | null;
+  aspect_ratio: StoryRatio | null;
   version: number;
   created_at: string;
   updated_at: string;
@@ -17,7 +20,10 @@ export type StoryInput = {
   title: string;
   description?: string | null;
   cover_upload_id?: string | null;
+  visual_style?: VisualStyle | null;
 };
+
+export type StoryCreate = StoryInput & { aspect_ratio?: StoryRatio | null };
 
 export type StoryPage = {
   items: Story[];
@@ -44,7 +50,9 @@ function story(value: unknown): Story {
     (value.description !== null && typeof value.description !== "string") ||
     (value.cover_upload_id !== null &&
       typeof value.cover_upload_id !== "string") ||
-    (value.cover_url !== null && typeof value.cover_url !== "string")
+    (value.cover_url !== null && typeof value.cover_url !== "string") ||
+    (value.visual_style !== null && typeof value.visual_style !== "string") ||
+    (value.aspect_ratio !== null && typeof value.aspect_ratio !== "string")
   ) {
     invalid();
   }
@@ -84,7 +92,7 @@ export async function getStory(
   );
 }
 
-export async function createStory(projectId: string, body: StoryInput) {
+export async function createStory(projectId: string, body: StoryCreate) {
   return story(
     await apiRequest({
       path: `/api/v1/projects/${projectId}/stories`,

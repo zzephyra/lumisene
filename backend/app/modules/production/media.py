@@ -248,7 +248,7 @@ class ProductionMedia:
         runs = await self.service.runs(uow, row)
         ordered = {str(s.id): s for scene in board.scenes for s in scene.shots}
         for shot in ordered.values():
-            if not shot.selected_video_id:
+            if not shot.selected_video_id or shot.transition == "cut":
                 continue
             verified = False
             for run in runs:

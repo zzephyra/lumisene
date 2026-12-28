@@ -7,10 +7,77 @@ import {
   ArrowUp,
   ArrowDown,
   Merge,
+  Plus,
 } from "lucide-react";
 import { Button } from "../../components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogTitle,
+} from "../../components/ui/dialog";
+import { Thumbnail } from "../video-editor/thumbnail-strip";
 import { reviewShots } from "./shot-review";
-import { mediaUrl, type Board, type Shot } from "./api";
+import { mediaUrl, newShot, type Board, type Shot } from "./api";
+
+export function insertBridgeShot(
+  board: Board,
+  after: string,
+  mode: "continue" | "cut",
+  preserveNext: boolean,
+) {
+  const scene = board.scenes?.find((item) =>
+    item.shots?.some((shot) => shot.id === after),
+  );
+  if (!scene?.shots) return;
+  const index = scene.shots.findIndex((shot) => shot.id === after);
+  const previous = scene.shots[index];
+  const next = scene.shots[index + 1];
+  if (!next) return;
+  const following: Shot =
+    preserveNext && next.transition !== "cut"
+      ? { ...next, transition: "cut", confirmed: false }
+      : next;
+  const bridge: Shot = {
+    ...newShot(),
+    description: "衔接镜头",
+    source_chapter_id: previous.source_chapter_id,
+    source_scene_id: previous.source_scene_id,
+    script_excerpt: previous.script_excerpt,
+    character_ids: previous.character_ids,
+    character_image_id:
+      mode === "continue" ? previous.character_image_id : null,
+    reference_character_id:
+      mode === "continue" ? previous.reference_character_id : null,
+    environment: previous.environment,
+    framing: previous.framing,
+    angle: previous.angle,
+    movement: previous.movement,
+    start_state: previous.end_state,
+    end_state: next.start_state,
+    transition: mode,
+    duration: Math.min(previous.duration, next.duration),
+  };
+  return {
+    bridge,
+    board: {
+      ...board,
+      scenes: board.scenes?.map((item) =>
+        item === scene
+          ? {
+              ...item,
+              shots: [
+                ...scene.shots!.slice(0, index + 1),
+                bridge,
+                following,
+                ...scene.shots!.slice(index + 2),
+              ],
+            }
+          : item,
+      ),
+    },
+  };
+}
 
 /** New editorial shots never silently adopt a source shot's generated versions. */
 export function duplicateShot(board: Board, id: string, split = false): Board {
@@ -47,6 +114,7 @@ export function Storyboard({
   disabled,
   maxDuration,
   onOptimize,
+  continuousTake = false,
 }: {
   projectId: string;
   board: Board;
@@ -56,6 +124,7 @@ export function Storyboard({
   disabled: boolean;
   maxDuration?: number | null;
   onOptimize?: (id: string) => void;
+  continuousTake?: boolean;
 }) {
   const reviews = reviewShots(board);
   const [checked, setChecked] = useState<string[]>([]);
@@ -64,6 +133,23 @@ export function Storyboard({
   );
   const [feedback, setFeedback] = useState("");
   const [dragged, setDragged] = useState<string | null>(null);
+  const [bridgeAfter, setBridgeAfter] = useState<string>();
+  const bridgeShots = board.scenes?.find((scene) =>
+    scene.shots?.some((shot) => shot.id === bridgeAfter),
+  )?.shots;
+  const bridgeIndex =
+    bridgeShots?.findIndex((shot) => shot.id === bridgeAfter) ?? -1;
+  const bridgePrevious = bridgeShots?.[bridgeIndex];
+  const bridgeNext = bridgeShots?.[bridgeIndex + 1];
+
+  function addBridge(mode: "continue" | "cut") {
+    if (!bridgeAfter || disabled) return;
+    const result = insertBridgeShot(board, bridgeAfter, mode, !continuousTake);
+    if (!result) return;
+    onEdit(result.board);
+    onSelect(result.bridge.id!);
+    setBridgeAfter(undefined);
+  }
   useEffect(() => {
     if (!undo) return;
     const id = setTimeout(() => setUndo(null), 8000);
@@ -371,6 +457,14 @@ export function Storyboard({
                       <Button
                         disabled={disabled}
                         variant="ghost"
+                        hidden={!scene.shots?.[index + 1]}
+                        onClick={() => setBridgeAfter(shot.id)}
+                      >
+                        <Plus size={14} /> 插入衔接镜头
+                      </Button>
+                      <Button
+                        disabled={disabled}
+                        variant="ghost"
                         aria-label="复制镜头"
                         onClick={() => onEdit(duplicateShot(board, shot.id!))}
                       >
@@ -445,6 +539,70 @@ export function Storyboard({
           </div>
         </details>
       ))}
+      <Dialog
+        open={!!bridgeAfter}
+        onOpenChange={(open) => {
+          if (!open) setBridgeAfter(undefined);
+        }}
+      >
+        <DialogContent className="production-bridge-dialog">
+          <DialogTitle>插入衔接镜头</DialogTitle>
+          <DialogDescription>
+            {continuousTake
+              ? "从前镜尾帧续接。插入后需要重新校验后续连续镜头。"
+              : "参考左右两帧设计动作。从前镜尾帧续接后，可以剪到已采用的后镜。若后镜切换为切镜，需要重新确认。"}
+          </DialogDescription>
+          {bridgePrevious && bridgeNext && (
+            <div className="production-bridge-frames">
+              <figure>
+                <div>
+                  {bridgePrevious.selected_video_id ? (
+                    <Thumbnail
+                      url={mediaUrl(
+                        projectId,
+                        bridgePrevious.selected_video_id,
+                      )}
+                      frame={Math.max(
+                        0,
+                        Math.round(bridgePrevious.duration * 30) - 1,
+                      )}
+                    />
+                  ) : (
+                    <span>前镜还没有采用视频</span>
+                  )}
+                </div>
+                <figcaption>前镜尾帧</figcaption>
+              </figure>
+              <figure>
+                <div>
+                  {bridgeNext.selected_video_id ? (
+                    <Thumbnail
+                      url={mediaUrl(projectId, bridgeNext.selected_video_id)}
+                      frame={0}
+                    />
+                  ) : (
+                    <span>后镜还没有采用视频</span>
+                  )}
+                </div>
+                <figcaption>后镜首帧</figcaption>
+              </figure>
+            </div>
+          )}
+          <div className="production-bridge-actions">
+            {!continuousTake && (
+              <Button variant="outline" onClick={() => addBridge("cut")}>
+                插入独立切镜
+              </Button>
+            )}
+            <Button
+              disabled={!bridgePrevious?.selected_video_id}
+              onClick={() => addBridge("continue")}
+            >
+              从前镜尾帧续接
+            </Button>
+          </div>
+        </DialogContent>
+      </Dialog>
     </>
   );
 }

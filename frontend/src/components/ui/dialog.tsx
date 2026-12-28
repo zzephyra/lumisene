@@ -14,8 +14,13 @@ export function DialogContent({
   className,
   overlayClassName,
   children,
+  showClose = true,
   ...props
-}: ComponentProps<typeof DialogPrimitive.Content> & { overlayClassName?: string }) {
+}: ComponentProps<typeof DialogPrimitive.Content> & {
+  overlayClassName?: string;
+  /** Hide only when the dialog has its own visible cancel action. */
+  showClose?: boolean;
+}) {
   return (
     <DialogPrimitive.Portal>
       <DialogPrimitive.Overlay className={cn("fixed inset-0 z-40 bg-scrim/70", overlayClassName)} />
@@ -27,12 +32,14 @@ export function DialogContent({
         {...props}
       >
         {children}
-        <DialogPrimitive.Close
-          aria-label="关闭"
-          className="absolute top-4 right-4 inline-flex size-10 cursor-pointer items-center justify-center rounded-lg text-muted focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
-        >
-          <X aria-hidden className="size-4" />
-        </DialogPrimitive.Close>
+        {showClose && (
+          <DialogPrimitive.Close
+            aria-label="关闭"
+            className="absolute top-4 right-4 inline-flex size-10 cursor-pointer items-center justify-center rounded-lg text-muted focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+          >
+            <X aria-hidden className="size-4" />
+          </DialogPrimitive.Close>
+        )}
       </DialogPrimitive.Content>
     </DialogPrimitive.Portal>
   );

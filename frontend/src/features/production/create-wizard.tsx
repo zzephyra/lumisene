@@ -20,6 +20,7 @@ import {
   active,
   change,
   defaultSettings,
+  hasStoryRatio,
   message,
   read,
   root,
@@ -34,13 +35,26 @@ import {
   type Capability,
 } from "./api";
 import { PlanProgress } from "./plan-progress";
+import {
+  STYLE_OPTIONS,
+  VISUAL_STYLES,
+  type StoryRatio,
+  type VisualStyle,
+} from "../stories/visual-styles";
 import "./production.css";
+// Productions keep a free-text style, so presets use the name as their value.
+const STYLE_PRESETS = STYLE_OPTIONS.map((item) => ({
+  ...item,
+  value: item.label,
+}));
 const STEPS = ["剧情选择", "基础配置", "素材准备", "分镜规划", "确认生成"];
 const STEP_STARTS = [0, 1, 2, 4, 5];
 type WizardProps = {
   projectId: string;
   storyId: string;
   storyTitle: string;
+  storyStyle?: VisualStyle | null;
+  storyRatio?: StoryRatio | null;
   open: boolean;
   onClose: () => void;
   initialProductionId?: string;
@@ -59,6 +73,8 @@ function ProductionWizardSession({
   projectId,
   storyId,
   storyTitle,
+  storyStyle,
+  storyRatio,
   open,
   onClose,
   initialProductionId,
@@ -67,7 +83,11 @@ function ProductionWizardSession({
     client = useQueryClient();
   const [step, setStep] = useState(0),
     [selections, setSelections] = useState<Selection[]>([]),
-    [settings, setSettings] = useState<Settings>(defaultSettings),
+    [settings, setSettings] = useState<Settings>({
+      ...defaultSettings,
+      aspect_ratio: storyRatio ?? defaultSettings.aspect_ratio,
+      visual_style: storyStyle ? VISUAL_STYLES[storyStyle].name : "",
+    }),
     [title, setTitle] = useState(storyTitle + " · 视频");
   const [id, setId] = useState(initialProductionId),
     [production, setProduction] = useState<Production | null>(null),
@@ -686,6 +706,9 @@ function ProductionWizardSession({
                       value={settings}
                       onChange={upstream}
                       capabilities={capabilities.data}
+                      ratioLocked={
+                        !!storyRatio || hasStoryRatio(production?.snapshot)
+                      }
                     />
                   </>
                 )}
@@ -730,15 +753,16 @@ function ProductionWizardSession({
                         id="style-preset"
                         label="视觉风格"
                         value={
-                          ["写实影视", "动漫", "2D 插画", "3D 动画"].includes(
-                            settings.visual_style ?? "",
+                          STYLE_PRESETS.some(
+                            (item) => item.value === settings.visual_style,
                           )
                             ? settings.visual_style!
                             : "custom"
                         }
-                        options={["写实影视", "动漫", "2D 插画", "3D 动画"]
-                          .map((v) => ({ value: v, label: v }))
-                          .concat({ value: "custom", label: "自定义" })}
+                        options={[
+                          ...STYLE_PRESETS,
+                          { value: "custom", label: "自定义", group: "其他" },
+                        ]}
                         onChange={(v) =>
                           upstream({
                             ...settings,
@@ -879,6 +903,9 @@ function ProductionWizardSession({
                         disabled={busy || !!running}
                         maxDuration={maxClip}
                         onOptimize={(id) => void plan(id)}
+                        continuousTake={
+                          settings.scene_consistency === "continuous_take"
+                        }
                       />
                     )}{" "}
                     {board && shot && scene && (

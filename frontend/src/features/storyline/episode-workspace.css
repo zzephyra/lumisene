@@ -1,0 +1,735 @@
+.episode-workspace {
+  container: episodes / inline-size;
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+  overflow: auto;
+  padding: 14px clamp(14px, 1.6vw, 24px);
+  font-size: 13px;
+}
+.episode-page-header,
+.episode-layout {
+  max-width: 1760px;
+  margin-inline: auto;
+}
+.episode-page-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 10px;
+}
+.episode-page-header > div {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  min-width: 0;
+}
+.episode-page-header h2 {
+  flex-shrink: 0;
+  font-size: 18px;
+  font-weight: 650;
+}
+.episode-page-header p {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--color-muted);
+  font-size: 12px;
+}
+.episode-panel p,
+.episode-empty p {
+  margin-top: 6px;
+  color: var(--color-muted);
+}
+.episode-text-link {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 7px;
+  color: var(--color-muted);
+  padding-block: 4px;
+}
+.episode-text-link:hover {
+  color: var(--color-ink);
+}
+.episode-text-link:focus-visible,
+.episode-workspace button:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
+}
+.episode-layout {
+  display: grid;
+  grid-template-columns: minmax(150px, 184px) minmax(0, 1fr);
+  align-items: start;
+  gap: 12px;
+}
+.episode-directory,
+.episode-panel,
+.episode-empty {
+  min-width: 0;
+  border: 1px solid var(--color-line);
+  border-radius: 12px;
+  background: var(--color-panel);
+}
+.episode-directory {
+  position: sticky;
+  top: 0;
+  padding: 10px;
+}
+.episode-directory header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 2px 4px 8px;
+}
+.episode-directory h3 {
+  font-weight: 650;
+}
+.episode-directory header span,
+.episode-directory small {
+  color: var(--color-muted);
+  font-size: 12px;
+}
+.episode-directory-items {
+  display: grid;
+  gap: 5px;
+  max-height: min(52vh, 430px);
+  overflow: auto;
+  padding: 3px;
+  margin-inline: -3px;
+}
+.episode-directory-items button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 7px;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  text-align: left;
+}
+.episode-directory-items button:hover {
+  background: var(--color-canvas);
+}
+.episode-directory-items button[aria-current] {
+  border-color: color-mix(in srgb, var(--color-primary) 35%, var(--color-line));
+  background: color-mix(in srgb, var(--color-primary) 8%, var(--color-canvas));
+}
+.episode-number {
+  display: grid;
+  flex: 0 0 28px;
+  width: 28px;
+  height: 28px;
+  place-items: center;
+  border: 1px solid var(--color-line);
+  border-radius: 7px;
+  color: var(--color-muted);
+  font-variant-numeric: tabular-nums;
+  font-size: 11px;
+}
+.episode-directory-items button[aria-current] .episode-number {
+  background: var(--color-primary);
+  border-color: var(--color-primary);
+  color: var(--color-on-primary);
+  font-weight: 700;
+}
+.episode-directory-label {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+}
+.episode-directory-label strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.episode-new {
+  width: 100%;
+  height: 34px;
+  margin-top: 8px;
+  justify-content: flex-start;
+  font-size: 13px;
+}
+.episode-directory-toggle {
+  display: none;
+}
+.episode-main {
+  min-width: 0;
+}
+.episode-heading {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  padding: 0 14px;
+  margin-bottom: 12px;
+  border: 1px solid var(--color-line);
+  border-radius: 12px;
+  background: var(--color-panel);
+}
+.episode-kicker {
+  flex-shrink: 0;
+  color: var(--color-primary);
+  font-weight: 600;
+  font-size: 12px;
+}
+.episode-heading h3 {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 15px;
+  font-weight: 650;
+}
+.episode-steps {
+  display: flex;
+  min-width: 0;
+  overflow-x: auto;
+  padding: 3px;
+}
+.episode-steps button {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 6px;
+  padding: 9px 10px 8px;
+  border-bottom: 2px solid transparent;
+  border-radius: 7px 7px 0 0;
+  color: var(--color-muted);
+  white-space: nowrap;
+}
+.episode-steps button[aria-current] {
+  border-color: var(--color-primary);
+  color: var(--color-primary);
+  font-weight: 650;
+}
+.episode-steps small {
+  padding-inline: 6px;
+  border-radius: 20px;
+  background: var(--color-canvas);
+  font-variant-numeric: tabular-nums;
+}
+.episode-outline-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(160px, 216px);
+  align-items: start;
+  gap: 16px;
+}
+.episode-panel {
+  padding: 14px;
+}
+.episode-title-field,
+.episode-create-form label {
+  display: grid;
+  gap: 8px;
+}
+.episode-title-field {
+  margin-bottom: 10px;
+  color: var(--color-muted);
+}
+.episode-title-field input {
+  width: 100%;
+  color: var(--color-ink);
+  background: var(--color-canvas);
+}
+.episode-outline .plot-summary-editor {
+  min-height: 145px;
+  padding: 12px;
+  font-size: 13px;
+}
+.episode-panel-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px solid var(--color-line);
+}
+.episode-save-status {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  margin-right: auto;
+  color: var(--color-muted);
+  font-size: 12px;
+}
+.episode-save-status svg {
+  color: var(--color-success);
+}
+.episode-panel h4 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 650;
+}
+.episode-section-header,
+.episode-video-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.episode-section-header {
+  margin-bottom: 10px;
+}
+.episode-section-header h4,
+.episode-video-panel h4 {
+  font-size: 15px;
+}
+.episode-scene-row {
+  display: grid;
+  grid-template-columns: 28px minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 10px;
+  width: 100%;
+  margin-top: 6px;
+  padding: 9px 10px;
+  border: 1px solid var(--color-line);
+  border-radius: 10px;
+  background: var(--color-canvas);
+  text-align: left;
+}
+button.episode-scene-row:hover {
+  border-color: var(--color-muted);
+}
+.episode-scene-row small {
+  display: -webkit-box;
+  margin-top: 2px;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 4;
+  color: var(--color-muted);
+  font-size: 12px;
+  line-height: 1.55;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.episode-scene-row > svg {
+  align-self: center;
+  color: var(--color-muted);
+}
+.episode-plan-preview {
+  margin-top: 16px;
+  padding: 14px;
+  border: 1px solid
+    color-mix(in srgb, var(--color-primary) 40%, var(--color-line));
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--color-primary) 5%, var(--color-panel));
+}
+.episode-plan-preview h4 {
+  color: var(--color-primary);
+}
+.episode-plan-notes {
+  margin: 9px 0 14px 18px;
+  list-style: disc;
+  color: var(--color-muted);
+}
+.episode-scene-empty {
+  padding: 15px 0;
+}
+.episode-progress {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding-block: 14px;
+}
+.episode-error {
+  margin-bottom: 10px;
+  padding: 9px 12px;
+  border: 1px solid
+    color-mix(in srgb, var(--color-danger) 48%, var(--color-line));
+  border-radius: 9px;
+  color: var(--color-danger) !important;
+}
+.episode-video-panel h4 {
+  margin-top: 10px;
+}
+.episode-video-actions {
+  margin-top: 21px;
+}
+.episode-empty {
+  display: grid;
+  min-height: 300px;
+  justify-items: center;
+  align-content: center;
+  gap: 10px;
+  padding: 24px;
+  text-align: center;
+}
+.episode-empty h3 {
+  font-size: 22px;
+  font-weight: 650;
+}
+.episode-empty button {
+  margin-top: 6px;
+}
+.episode-empty-icon,
+.episode-video-icon {
+  display: grid;
+  place-items: center;
+  width: 58px;
+  height: 58px;
+  border: 1px solid
+    color-mix(in srgb, var(--color-primary) 35%, var(--color-line));
+  border-radius: 16px;
+  background: color-mix(in srgb, var(--color-primary) 12%, var(--color-panel));
+  color: var(--color-primary);
+}
+.episode-create-form {
+  display: grid;
+  gap: 14px;
+}
+.episode-create-form button {
+  justify-self: end;
+}
+.story-chapter-view {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  min-width: 0;
+}
+.story-chapter-back {
+  display: inline-flex;
+  align-items: center;
+  align-self: flex-start;
+  gap: 8px;
+  margin: 16px 24px 0;
+  color: var(--color-muted);
+}
+.story-chapter-back:hover {
+  color: var(--color-ink);
+}
+@container episodes (max-width: 950px) {
+  .episode-outline-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@container episodes (max-width: 670px) {
+  .episode-layout {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+  }
+  .episode-directory {
+    display: none;
+    position: static;
+  }
+  .episode-directory[data-open="true"] {
+    display: block;
+  }
+  .episode-directory-toggle {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    width: 100%;
+    padding: 11px;
+    border: 1px solid var(--color-line);
+    border-radius: 10px;
+    background: var(--color-panel);
+    text-align: left;
+  }
+  .episode-directory-toggle span {
+    flex: 1;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: var(--color-muted);
+    font-size: 12px;
+  }
+}
+@container episodes (max-width: 390px) {
+  .episode-page-header {
+    align-items: flex-start;
+    margin-bottom: 17px;
+  }
+  .episode-page-header p {
+    display: none;
+  }
+  .episode-heading {
+    padding-inline: 12px;
+  }
+  .episode-steps button {
+    padding-inline: 6px;
+    gap: 4px;
+    font-size: 12px;
+  }
+  .episode-steps small {
+    display: none;
+  }
+}
+
+.episode-steps button:disabled {
+  opacity: 0.44;
+  cursor: default;
+}
+.episode-stage-index {
+  color: var(--color-muted);
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+}
+.episode-steps button[aria-current] .episode-stage-index {
+  color: currentColor;
+}
+.episode-script-layout {
+  /* Viewport left under the story header, page title and step bar. */
+  --episode-fill: max(400px, calc(100dvh - 184px));
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
+  gap: 12px;
+}
+.episode-script-layout > .episode-panel {
+  display: flex;
+  flex-direction: column;
+  height: var(--episode-fill);
+}
+.episode-script-layout .episode-section-header {
+  flex-wrap: nowrap;
+}
+.episode-script-layout .episode-section-header > div {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+}
+.episode-script-layout .episode-section-header h4 {
+  flex-shrink: 0;
+}
+.episode-script-layout .episode-section-header p {
+  overflow: hidden;
+  margin: 0;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+}
+.episode-script-layout .episode-section-header button,
+.episode-script-layout .episode-panel-actions button {
+  flex-shrink: 0;
+  height: 32px;
+  padding-inline: 12px;
+  font-size: 13px;
+}
+.episode-script-layout .episode-title-field {
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+}
+.episode-script-layout .episode-title-field input {
+  height: 34px;
+}
+.episode-script-layout .plot-scene-summary-field {
+  flex: 1;
+  min-height: 0;
+}
+.episode-script-layout .plot-summary-editor {
+  flex: 1 1 0;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--color-line) transparent;
+}
+.episode-scenes > :not(.episode-scene-scroll) {
+  flex-shrink: 0;
+}
+.episode-scene-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  /* Keeps focus rings from being clipped by the scroll box. */
+  padding: 3px;
+  margin-inline: -3px;
+  scrollbar-width: thin;
+  scrollbar-color: var(--color-line) transparent;
+}
+.episode-scene-meta {
+  display: block;
+  margin-top: 3px;
+  color: var(--color-primary);
+  font-size: 11px;
+}
+.episode-stage-start {
+  display: grid;
+  justify-items: start;
+  gap: 10px;
+}
+.episode-stage-start > svg {
+  color: var(--color-primary);
+}
+.episode-asset-filter {
+  display: flex;
+  flex-wrap: wrap;
+  border: 1px solid var(--color-line);
+  border-radius: 8px;
+  padding: 3px;
+}
+.episode-asset-filter button {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 9px;
+  border-radius: 5px;
+  color: var(--color-muted);
+  font-size: 12px;
+}
+.episode-asset-filter button[aria-pressed="true"] {
+  background: var(--color-canvas);
+  color: var(--color-primary);
+}
+.episode-asset-panel .production-reference-section {
+  display: grid;
+  gap: 8px;
+}
+.episode-asset-panel
+  .production-reference-section
+  + .production-reference-section {
+  padding-top: 16px;
+  margin-top: 8px;
+  border-top: 1px solid var(--color-line);
+}
+.episode-asset-panel .production-reference-section > button {
+  justify-self: start;
+}
+.episode-export-strip {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(144px, 1fr));
+  gap: 10px;
+  margin: 12px 0 20px;
+}
+.episode-export-strip li {
+  display: grid;
+  gap: 4px;
+  padding: 7px;
+  border: 1px solid var(--color-line);
+  border-radius: 10px;
+  background: var(--color-canvas);
+}
+.episode-export-strip li > div {
+  display: grid;
+  place-items: center;
+  aspect-ratio: 16 / 9;
+  overflow: hidden;
+  border-radius: 6px;
+  background: var(--color-panel);
+  color: var(--color-muted);
+}
+.episode-export-strip img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+.episode-export-strip li strong,
+.episode-export-strip li small {
+  padding-inline: 4px;
+}
+.episode-export-strip li small {
+  color: var(--color-muted);
+}
+.episode-export-heading {
+  padding-block: 14px 10px;
+  border-top: 1px solid var(--color-line);
+}
+.episode-export-versions {
+  display: grid;
+  gap: 5px;
+  padding-top: 10px;
+}
+.episode-export-versions li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.episode-export .lumi-player {
+  max-width: 760px;
+}
+@container episodes (max-width: 800px) {
+  .episode-script-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .episode-heading {
+    flex-wrap: wrap;
+    padding-top: 10px;
+    row-gap: 2px;
+  }
+  .episode-steps {
+    flex-basis: 100%;
+  }
+  .episode-script-layout > .episode-panel {
+    height: auto;
+    max-height: var(--episode-fill);
+  }
+  .episode-script-layout .plot-summary-editor {
+    flex-basis: 260px;
+  }
+  .episode-script-layout > .episode-outline {
+    max-height: none;
+  }
+}
+@container episodes (max-width: 440px) {
+  .episode-steps button {
+    gap: 4px;
+    font-size: 12px;
+  }
+  .episode-steps button > svg {
+    display: none;
+  }
+  .episode-export-strip {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.episode-proposed-scene summary {
+  cursor: pointer;
+  list-style: none;
+}
+.episode-proposed-scene summary::-webkit-details-marker {
+  display: none;
+}
+.episode-proposed-scene[open] summary > svg {
+  rotate: 180deg;
+}
+.episode-proposed-fields {
+  display: grid;
+  gap: 10px;
+  padding: 10px 6px 4px;
+}
+.episode-proposed-fields label {
+  display: grid;
+  gap: 5px;
+  color: var(--color-muted);
+}
+.episode-proposed-fields textarea {
+  resize: vertical;
+  width: 100%;
+  padding: 10px;
+  border: 1px solid var(--color-line);
+  border-radius: 8px;
+  background: var(--color-canvas);
+  color: var(--color-ink);
+}
+
+.episode-prop-checklist {
+  padding: 13px;
+  margin-block: 8px 16px;
+  border: 1px solid var(--color-line);
+  border-radius: 10px;
+  background: var(--color-canvas);
+}
+.episode-prop-checklist ul {
+  display: grid;
+  gap: 5px;
+  margin-top: 6px;
+}
+.episode-prop-checklist li {
+  display: flex;
+  gap: 8px 12px;
+  flex-wrap: wrap;
+}
+.episode-prop-checklist li span {
+  color: var(--color-muted);
+}

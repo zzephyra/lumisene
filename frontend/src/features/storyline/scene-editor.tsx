@@ -29,6 +29,7 @@ export function SceneEditor({
   jobs,
   onJobSubmitted,
   saveRef,
+  backLabel = "返回章节",
 }: {
   saveRef: RefObject<(() => Promise<boolean>) | null>;
   root: string;
@@ -41,6 +42,7 @@ export function SceneEditor({
   onSaved: () => void;
   jobs?: Job[];
   onJobSubmitted: (job: Job) => Promise<void>;
+  backLabel?: string;
 }) {
   const editor = useSceneDraft(root, scene, onSaved);
   useEffect(() => {
@@ -107,7 +109,7 @@ export function SceneEditor({
           }
         >
           <ArrowLeft size={16} />
-          返回章节
+          {backLabel}
         </Button>
         <div className="plot-actions">
           <span className="plot-save-status" role="status">

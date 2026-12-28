@@ -1,30 +1,18 @@
 """Versioned storyline documents; dialogue stores IDs rather than duplicated names."""
 
 from datetime import datetime
-from typing import Literal
+from typing import Annotated, Literal
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from app.modules.storyline.domain import validate_summary_ranges
 
-class ChapterInput(BaseModel):
+
+class PlotTextInput(BaseModel):
     title: str = Field(min_length=1, max_length=120)
     summary: str = Field(default="", max_length=4000)
     status: Literal["draft", "completed"] = "draft"
-
-
-class ChapterUpdate(ChapterInput):
-    expected_version: int = Field(ge=1)
-
-
-class ChapterView(ChapterInput):
-    model_config = ConfigDict(from_attributes=True)
-    id: UUID
-    version: int
-    order_index: int
-    scene_count: int = 0
-    created_at: datetime
-    updated_at: datetime
 
 
 class SceneBlock(BaseModel):
@@ -64,7 +52,34 @@ class SceneReferenceOptions(BaseModel):
     times: list[str]
 
 
-class SceneInput(ChapterInput):
+class ChapterInput(PlotTextInput):
+    kind: Literal["chapter", "episode"] = "chapter"
+    summary_references: list[SceneSummaryReference] = Field(default_factory=list, max_length=4000)
+    source_chapter_ids: list[UUID] = Field(default_factory=list, max_length=12)
+
+    @model_validator(mode="after")
+    def validate_episode_outline(self):
+        validate_summary_ranges(self.summary, self.summary_references)
+        if len(set(self.source_chapter_ids)) != len(self.source_chapter_ids):
+            raise ValueError("来源章节不可重复")
+        return self
+
+
+class ChapterUpdate(ChapterInput):
+    expected_version: int = Field(ge=1)
+
+
+class ChapterView(ChapterInput):
+    model_config = ConfigDict(from_attributes=True)
+    id: UUID
+    version: int
+    order_index: int
+    scene_count: int = 0
+    created_at: datetime
+    updated_at: datetime
+
+
+class SceneInput(PlotTextInput):
     location: str = Field(default="", max_length=200)
     time_of_day: str = Field(default="", max_length=80)
     setting: Literal["", "interior", "exterior"] = ""
@@ -75,17 +90,7 @@ class SceneInput(ChapterInput):
 
     @model_validator(mode="after")
     def validate_summary_references(self):
-        previous_end = 0
-        for reference in self.summary_references:
-            text = self.summary[reference.start : reference.end]
-            if (
-                reference.start < previous_end
-                or reference.end > len(self.summary)
-                or not text.strip()
-                or text.splitlines() != [text]
-            ):
-                raise ValueError("场景内容的引用必须按顺序排列且各自对应一段文字")
-            previous_end = reference.end
+        validate_summary_ranges(self.summary, self.summary_references)
         return self
 
     @model_validator(mode="after")
@@ -126,14 +131,22 @@ class SceneList(BaseModel):
     items: list[SceneView]
 
 
-class GeneratedChapter(ChapterInput):
+class GeneratedChapter(PlotTextInput):
     scenes: list[SceneInput] = Field(default_factory=list, max_length=10)
+
+
+class EpisodeProp(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    name: str = Field(min_length=1, max_length=80)
+    usage: str = Field(default="", max_length=180)
 
 
 class PlotResult(BaseModel):
     model_config = ConfigDict(extra="forbid")
     chapters: list[GeneratedChapter] = Field(default_factory=list, max_length=10)
     blocks: list[SceneBlock] = Field(default_factory=list, max_length=100)
+    notes: list[Annotated[str, Field(max_length=300)]] = Field(default_factory=list, max_length=8)
+    props: list[EpisodeProp] = Field(default_factory=list, max_length=12)
 
 
 class PlotGenerateInput(BaseModel):
@@ -142,8 +155,17 @@ class PlotGenerateInput(BaseModel):
     style: str = Field(default="", max_length=120)
     depth: Literal["outline", "structure"] = "structure"
     operation: Literal[
-        "outline", "continue", "inline_continue", "polish", "action", "dialogue", "rewrite"
+        "outline",
+        "episode_plan",
+        "continue",
+        "inline_continue",
+        "polish",
+        "action",
+        "dialogue",
+        "rewrite",
     ] = "outline"
+    episode_id: UUID | None = None
+    scenes_version: int | None = Field(default=None, ge=1)
     scene_id: UUID | None = None
     block_id: UUID | None = None
     expected_version: int | None = Field(default=None, ge=1)

@@ -172,6 +172,117 @@ def test_plan_is_async_and_cannot_overwrite_newer_board(text_api):  # noqa: F811
     assert client.get(url).json()["board"]["scenes"][0]["title"] == "人工场景"
 
 
+def test_episode_plan_uses_matched_environment_unless_explicitly_cleared(text_api, monkeypatch):  # noqa: F811
+    import json
+
+    from app.infrastructure.storage.objects import QiniuObjectStorage
+
+    from tests.test_story_assets import _upload
+
+    async def prefix(self, *, object_key, max_bytes):
+        return b"\x89PNG\r\n\x1a\n" + b"png"
+
+    monkeypatch.setattr(QiniuObjectStorage, "get_prefix", prefix)
+    client, settings = text_api
+    owner, headers, story, project = setup(client, settings)
+    assigned(client, settings, owner, "text_generation")
+    _publish(client, settings, model_name="wanx2.1-imageedit", capability="image_inpaint")
+    episode = client.post(
+        story + "/plot/chapters", json={"title": "雨夜", "kind": "episode"}, headers=headers
+    ).json()
+    portrait = asyncio.run(_upload(settings, owner.id, "linxia.png"))
+    person = client.post(
+        story + "/characters",
+        json={"name": "林夏", "avatar_upload_id": str(portrait)},
+        headers=headers,
+    ).json()
+    scene = client.post(
+        story + f"/plot/chapters/{episode['id']}/scenes",
+        json={
+            "title": "在雨中赶到现场",
+            "location": "废弃实验楼",
+            "summary": "林夏推开实验楼大门",
+            "character_ids": [person["id"]],
+        },
+        headers=headers,
+    ).json()
+    location = asyncio.run(_upload(settings, owner.id, "building.png"))
+    assert (
+        client.post(
+            story + "/resources",
+            json={"upload_id": str(location), "name": "废弃实验楼", "category": "scene"},
+            headers=headers,
+        ).status_code
+        == 200
+    )
+    assert client.get(
+        f"/api/v1/projects/{project}/productions/source/{story.split('/')[-1]}",
+        params={"suggest_assets": True},
+    ).json()["chapters"][0]["scenes"][0]["suggested_reference"]["id"] == str(location)
+    path = story + "/productions"
+
+    class Planner:
+        async def complete(self, **kwargs):
+            return json.dumps(
+                {
+                    "scenes": [
+                        {
+                            "title": "废弃实验楼",
+                            "shots": [
+                                {
+                                    "description": scene["summary"],
+                                    "script_excerpt": scene["summary"],
+                                    "source_chapter_id": episode["id"],
+                                    "source_scene_id": scene["id"],
+                                    "character_ids": [person["id"]],
+                                }
+                            ],
+                        }
+                    ]
+                }
+            )
+
+    async def complete(run_id):
+        engine = create_db_engine(settings)
+        factory = create_session_factory(engine)
+        service = services(settings, factory=factory)
+        service.completions.client = Planner()
+        try:
+            async with factory() as session:
+                run = await session.get(ProductionRun, UUID(run_id))
+                completion = run.completion_id
+            await service.completions.execute(completion)
+            await ProductionPlanning(service).collect(factory)
+        finally:
+            await engine.dispose()
+
+    for explicit in (False, True):
+        result = client.post(
+            path,
+            json={
+                "story_id": story.split("/")[-1],
+                "title": "制作本集",
+                "selections": [{"chapter_id": episode["id"]}],
+                "settings": {"scene_references": {scene["id"]: []} if explicit else {}},
+            },
+            headers=headers,
+        )
+        assert result.status_code == 201, result.text
+        production = path + "/" + result.json()["id"]
+        response = client.post(
+            production + "/plans",
+            json={"expected_version": 1, "auto_match_references": True},
+            headers={**headers, "Idempotency-Key": str(uuid4())},
+        )
+        assert response.status_code == 202, response.text
+        asyncio.run(complete(response.json()["runs"][0]["id"]))
+        planned = client.get(production).json()["runs"][0]
+        assert planned["status"] == "succeeded", planned
+        shot = planned["result"]["scenes"][0]["shots"][0]
+        assert shot["reference_character_id"] == person["id"]
+        assert shot["reference_upload_id"] == (None if explicit else str(location))
+
+
 def test_generation_versions_replay_reference_guard_and_real_export(
     video_api,  # noqa: F811
     tmp_path,
@@ -1112,6 +1223,10 @@ def test_two_segments_use_real_tail_frame_and_preserve_checkpoint(video_api, tmp
                 await ProductionMedia(service).validate_continuation_versions(
                     uow, owner.id, row, changed
                 )
+            changed.scenes[0].shots[1].transition = "cut"
+            await ProductionMedia(service).validate_continuation_versions(
+                uow, owner.id, row, changed
+            )
         await engine.dispose()
 
     asyncio.run(progress())

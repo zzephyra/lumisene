@@ -13,6 +13,7 @@ from app.modules.production.models import Production, ProductionAsset, Productio
 from app.modules.production.readiness import readiness
 from app.modules.production.schemas import Board, ProductionView, RunView
 from app.modules.production.source import select_snapshot
+from app.modules.stories.styles import style_name
 from app.modules.story_assets.service import StoryAssetService
 
 
@@ -52,6 +53,7 @@ class ProductionService:
         snapshot["cast"] = await self.plots.characters.storyline_context(
             uow, actor, project, payload.story_id
         )
+        self.inherit_story_format(payload.settings, snapshot)
         row = Production(
             project_id=project,
             story_id=payload.story_id,
@@ -314,6 +316,7 @@ class ProductionService:
         self.version(row, payload.expected_version)
         await self.require_editable(uow, row)
         await self.validate_settings(uow, actor, row, payload.settings)
+        self.inherit_story_format(payload.settings, row.snapshot)
         row.settings = payload.settings.model_dump(mode="json")
         row.version += 1
         row.updated_at = datetime.now(UTC)
@@ -326,6 +329,15 @@ class ProductionService:
             for r in await self.runs(uow, row)
         ):
             raise ConflictError("制作正在执行，请等待完成后再修改输入")
+
+    @staticmethod
+    def inherit_story_format(settings, snapshot):
+        """The story fixes the ratio; its style only fills a description left blank."""
+        story = snapshot["story"]
+        if story.get("aspect_ratio"):
+            settings.aspect_ratio = story["aspect_ratio"]
+        if not settings.visual_style.strip():
+            settings.visual_style = style_name(story.get("visual_style"))
 
     async def validate_settings(self, uow, actor, row, settings):
         characters = await self.plots.characters.graph(uow, actor, row.project_id, row.story_id)

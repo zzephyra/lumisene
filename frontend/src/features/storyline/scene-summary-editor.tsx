@@ -140,6 +140,8 @@ export function SceneSummaryEditor({
   peopleStatus,
   detailsStatus,
   continuation,
+  label = "场景内容",
+  placeholder = "写下场景内容",
   retry,
   onChange,
 }: {
@@ -148,6 +150,8 @@ export function SceneSummaryEditor({
   details: ReferenceChoice[];
   peopleStatus: "pending" | "error" | "success";
   detailsStatus: "pending" | "error" | "success";
+  label?: string;
+  placeholder?: string;
   continuation?: {
     pending: boolean;
     busy: boolean;
@@ -457,11 +461,11 @@ export function SceneSummaryEditor({
   return (
     <div className="plot-scene-summary-field">
       <div className="plot-summary-header">
-        <span id={labelId}>场景内容</span>
+        <span id={labelId}>{label}</span>
         <div
           className="plot-reference-actions"
           role="group"
-          aria-label="插入场景引用"
+          aria-label={label === "场景内容" ? "插入场景引用" : `插入${label}引用`}
         >
           {referenceButtons.map(({ group, label }) => {
             const open =
@@ -502,8 +506,8 @@ export function SceneSummaryEditor({
         aria-activedescendant={
           trigger?.source === "shortcut" ? selectedId : undefined
         }
-        aria-placeholder="写下场景内容"
-        data-placeholder="写下场景内容"
+        aria-placeholder={placeholder}
+        data-placeholder={placeholder}
         data-empty={!content.summary}
         data-continuation={continuation?.suggestion || undefined}
         onInput={sync}
@@ -543,26 +547,6 @@ export function SceneSummaryEditor({
       <p id={hintId} className="plot-summary-hint">
         输入 @ 引用人物，输入 # 引用地点、时间或内外景
       </p>
-      {continuation && (
-        <div className="plot-continuation-actions">
-          <p
-            id={`${hintId}-continuation`}
-            role="status"
-            className="plot-summary-hint"
-          >
-            {continuation.pending
-              ? "正在准备续写建议…"
-              : continuation.suggestion
-                ? "Tab 接受 · Esc 忽略"
-                : "停顿约 1.5 秒自动续写 · Alt + Enter 立即请求"}
-          </p>
-          {continuation.suggestion && (
-            <Button variant="ghost" onClick={acceptContinuation}>
-              接受建议
-            </Button>
-          )}
-        </div>
-      )}
       {continuation?.error && (
         <p className="plot-summary-hint" role="alert">
           {continuation.error}
@@ -570,7 +554,7 @@ export function SceneSummaryEditor({
       )}
       {limitReached && (
         <p id={`${hintId}-limit`} role="alert">
-          场景内容最多 4000 字。
+          {label}最多 4000 字。
         </p>
       )}
       {trigger &&

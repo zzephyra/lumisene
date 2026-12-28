@@ -29,6 +29,7 @@ const first: Chapter = {
   title: "共同项目",
   summary: "章节简介",
   status: "completed",
+  kind: "chapter",
   version: 1,
   order_index: 0,
   scene_count: 1,

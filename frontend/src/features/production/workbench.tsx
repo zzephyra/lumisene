@@ -3,6 +3,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "react-router";
 import {
   ArrowLeft,
+  ArrowRight,
   ChevronLeft,
   ChevronRight,
   Clapperboard,
@@ -50,16 +51,25 @@ import { SourceSync } from "./source-sync";
 import { Storyboard } from "./board-editor";
 import { SourcePanel, sourceChapters } from "./source-panel";
 import { SettingsForm } from "./settings-form";
-import { resolveSettings, type Settings, type Impact } from "./api";
+import {
+  hasStoryRatio,
+  resolveSettings,
+  type Settings,
+  type Impact,
+} from "./api";
 
 export function ProductionWorkbench({
   projectId,
   productionId,
   storyId,
+  embedded = false,
+  onExportStage,
 }: {
   projectId: string;
   productionId: string;
   storyId: string;
+  embedded?: boolean;
+  onExportStage?: () => void;
 }) {
   const client = useQueryClient();
   const path = root(projectId, storyId) + "/" + productionId;
@@ -78,8 +88,8 @@ export function ProductionWorkbench({
   const [settingsDraft, setSettingsDraft] = useState<Settings | null>(null);
   const [sourceView, setSourceView] = useState(false);
   const [leftOpen, setLeftOpen] = useState(true);
-  const [leftWidth, setLeftWidth] = useState(220);
-  const [rightWidth, setRightWidth] = useState(320);
+  const [leftWidth, setLeftWidth] = useState(embedded ? 164 : 220);
+  const [rightWidth, setRightWidth] = useState(embedded ? 275 : 320);
   const [past, setPast] = useState<Board[]>([]);
   const [future, setFuture] = useState<Board[]>([]);
   const impact = useQuery({
@@ -96,7 +106,7 @@ export function ProductionWorkbench({
     null,
   );
   const [modal, setModal] = useState<
-    "plan" | "history" | "export" | "settings" | "source" | null
+    "plan" | "history" | "export" | "settings" | "source" | "batch" | null
   >(null);
   const [planPreview, setPlanPreview] = useState<string | null>(null);
   const [instruction, setInstruction] = useState("");
@@ -109,11 +119,17 @@ export function ProductionWorkbench({
   const [dimensions, setDimensions] = useState("1920*1080");
   const dragging = useRef("");
   const submitting = useRef(false);
+  const batchIntent = useRef<{ version: number; key: string } | undefined>(
+    undefined,
+  );
   const data = query.data;
   const settings = resolveSettings(data?.settings);
   const board = draft ?? data?.board;
   const scenes = board?.scenes ?? [];
   const shots = scenes.flatMap((s) => s.shots ?? []);
+  const execution = data?.runs.find((run) => run.kind === "execution");
+  const episodeActive =
+    embedded && !!data?.runs.some((run) => active(run.status));
   const shot = shots.find((s) => s.id === selection);
   const scene = scenes.find((s) => s.shots?.some((v) => v.id === shot?.id));
   const dirty = !!draft;
@@ -246,7 +262,44 @@ export function ProductionWorkbench({
       ),
     );
   }
+  async function generateEpisode() {
+    if (!data || dirty || episodeActive || !data.readiness?.allowed) return;
+    const submitted = await action(async () => {
+      let saved = data;
+      if (shots.some((shot) => !shot.confirmed)) {
+        saved = await change(path + "/board", "PUT", {
+          expected_version: data.version,
+          board: {
+            ...data.board,
+            scenes: scenes.map((scene) => ({
+              ...scene,
+              shots: scene.shots?.map((shot) => ({ ...shot, confirmed: true })),
+            })),
+          },
+        });
+        received(saved);
+      }
+      if (batchIntent.current?.version !== saved.version)
+        batchIntent.current = {
+          version: saved.version,
+          key: crypto.randomUUID(),
+        };
+      const result = await change(
+        path + "/execute",
+        "POST",
+        {
+          expected_version: saved.version,
+          auto_export: false,
+        },
+        batchIntent.current.key,
+      );
+      batchIntent.current = undefined;
+      return result;
+    });
+    if (submitted) setModal(null);
+  }
   const hasReference = !!(
+    persistedShot?.transition === "continue" ||
     persistedShot?.selected_image_id ||
     persistedShot?.reference_upload_id ||
     persistedShot?.reference_asset_id ||
@@ -398,7 +451,7 @@ export function ProductionWorkbench({
     );
   return (
     <section
-      className="production-workbench"
+      className={`production-workbench${embedded ? " production-workbench-embedded" : ""}`}
       style={
         {
           "--production-left": `${leftWidth}px`,
@@ -408,14 +461,16 @@ export function ProductionWorkbench({
     >
       <header className="production-toolbar">
         <div>
-          <Link
-            aria-label="返回剧本"
-            to={`/projects/${projectId}/stories/${data.story_id}`}
-          >
-            <ArrowLeft size={18} />
-          </Link>
+          {!embedded && (
+            <Link
+              aria-label="返回剧本"
+              to={`/projects/${projectId}/stories/${data.story_id}`}
+            >
+              <ArrowLeft size={18} />
+            </Link>
+          )}
           <div>
-            <h1>{data.title}</h1>
+            <h1>{embedded ? "分镜与视频" : data.title}</h1>
             <small>
               {dirty ? "未保存更改" : `分镜 v${data.version}`} ·{" "}
               {pending ? "正在生成" : "制作中"}
@@ -473,12 +528,36 @@ export function ProductionWorkbench({
             <Save size={15} />
             {planPreview ? "采用规划" : "保存草稿"}
           </Button>
-          <Button
-            disabled={dirty || busy || !shots.length}
-            onClick={() => setModal("export")}
-          >
-            导出视频
-          </Button>
+          {embedded ? (
+            <>
+              <Button
+                disabled={
+                  dirty ||
+                  busy ||
+                  episodeActive ||
+                  !data.readiness?.allowed ||
+                  !shots.some((shot) => !shot.selected_video_id)
+                }
+                onClick={() => setModal("batch")}
+              >
+                <Clapperboard size={16} /> 批量生成
+              </Button>
+              <Button
+                variant="outline"
+                disabled={dirty || busy}
+                onClick={onExportStage}
+              >
+                合成导出 <ArrowRight size={15} />
+              </Button>
+            </>
+          ) : (
+            <Button
+              disabled={dirty || busy || !shots.length}
+              onClick={() => setModal("export")}
+            >
+              导出视频
+            </Button>
+          )}
           <Button variant="ghost" onClick={() => setLeftOpen((v) => !v)}>
             导航
           </Button>
@@ -491,6 +570,13 @@ export function ProductionWorkbench({
           </Button>
         </div>
       </header>
+      {embedded && execution && (
+        <p className="production-episode-progress" role="status">
+          {shots.filter((shot) => shot.selected_video_id).length} /{" "}
+          {shots.length} 个镜头已采用 · {statusName(execution.status)}
+          {execution.error && ` · ${message(new Error(execution.error))}`}
+        </p>
+      )}
       <div className="production-context">
         <button disabled={dirty || busy} onClick={() => setModal("source")}>
           {sourceChapters(data)
@@ -668,7 +754,10 @@ export function ProductionWorkbench({
                 setInspector(true);
               }}
               onEdit={edit}
-              disabled={busy}
+              disabled={busy || episodeActive}
+              continuousTake={
+                data.settings.scene_consistency === "continuous_take"
+              }
             />
           ) : tab === "timeline" ? (
             <>
@@ -999,6 +1088,7 @@ export function ProductionWorkbench({
               value={settingsDraft}
               onChange={setSettingsDraft}
               capabilities={capabilities.data}
+              ratioLocked={hasStoryRatio(data?.snapshot)}
             />
           )}
           <Button
@@ -1058,7 +1148,11 @@ export function ProductionWorkbench({
                   change(
                     path + "/plans",
                     "POST",
-                    { expected_version: data.version, instruction },
+                    {
+                      expected_version: data.version,
+                      instruction,
+                      ...(embedded ? { auto_match_references: true } : {}),
+                    },
                     crypto.randomUUID(),
                   ),
                 )
@@ -1135,6 +1229,32 @@ export function ProductionWorkbench({
               </article>
             ))
           )}
+        </DialogContent>
+      </Dialog>
+      <Dialog
+        open={modal === "batch"}
+        onOpenChange={(open) => {
+          if (!open && !busy) setModal(null);
+        }}
+      >
+        <DialogContent>
+          <DialogTitle>确认并批量生成</DialogTitle>
+          <DialogDescription>
+            确认本集分镜后，生成剩余{" "}
+            {shots.filter((shot) => !shot.selected_video_id).length}{" "}
+            个镜头。已采用的视频会继续使用。
+          </DialogDescription>
+          {error && (
+            <p role="alert" className="production-error-toast">
+              {error}
+            </p>
+          )}
+          <Button
+            disabled={busy || episodeActive}
+            onClick={() => void generateEpisode()}
+          >
+            <Clapperboard size={16} /> 确认生成
+          </Button>
         </DialogContent>
       </Dialog>
       <Dialog

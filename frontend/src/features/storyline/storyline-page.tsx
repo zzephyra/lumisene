@@ -49,7 +49,7 @@ type PlotDetails = Pick<
   components["schemas"]["ChapterInput"],
   "title" | "summary"
 >;
-type ChapterDraft = Omit<components["schemas"]["ChapterUpdate"], "status">;
+type ChapterDraft = PlotDetails & { expected_version: number };
 type PlotItem =
   | { kind: "chapter"; value: Chapter }
   | { kind: "scene"; value: Scene };

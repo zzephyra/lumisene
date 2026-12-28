@@ -47,8 +47,10 @@ export function SettingsForm({
   value,
   onChange,
   capabilities,
+  ratioLocked = false,
 }: {
   capabilities?: Capability[];
+  ratioLocked?: boolean;
   value: Settings;
   onChange: (value: Settings) => void;
 }) {
@@ -126,6 +128,7 @@ export function SettingsForm({
             <Select
               id="aspect-ratio"
               label="成片画幅"
+              disabled={ratioLocked}
               value={value.aspect_ratio ?? "9:16"}
               onChange={(v) =>
                 patch({ aspect_ratio: v as Settings["aspect_ratio"] })
@@ -154,6 +157,11 @@ export function SettingsForm({
             />
           </SettingsField>
         </div>
+        {ratioLocked && (
+          <p className="production-settings-note">
+            画幅沿用故事的画面比例，创建后固定。
+          </p>
+        )}
         <p className="production-settings-note">
           {videoModel?.available
             ? `视频模型：${videoModel.model_name}`

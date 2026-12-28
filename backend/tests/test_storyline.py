@@ -1,7 +1,10 @@
 import asyncio
 import json
+from datetime import UTC, datetime, timedelta
 from uuid import UUID, uuid4
 
+import pytest
+from app.infrastructure.ai.models import TextCompletion
 from app.infrastructure.ai.text_completion import TextCompletionService
 from app.infrastructure.db.session import create_db_engine, create_session_factory
 from app.modules.auth.service import AuthService
@@ -10,6 +13,8 @@ from app.modules.projects.service import ProjectService
 from app.modules.stories.service import StoryService
 from app.modules.storyline.ai import PlotAIService
 from app.modules.storyline.models import PlotJob
+from app.modules.storyline.prompts import PROMPT_LIMIT, build_prompt
+from app.modules.storyline.schemas import PlotGenerateInput
 from app.modules.storyline.service import StorylineService
 from app.modules.uploads.service import UploadService
 
@@ -298,6 +303,153 @@ def test_ai_preview_idempotence_and_explicit_append(text_api):  # noqa: F811
     assert len(client.get(root + "/chapters").json()["items"]) == 1
 
 
+def test_episode_plan_keeps_original_chapters_and_applies_only_after_review(text_api):  # noqa: F811
+    client, settings = text_api
+    owner, headers, base, project = setup(client, settings)
+    asyncio.run(_grant(settings, owner.email))
+    model = _publish(client, settings, model_name="gpt-4o", capability="text_generation")
+    assert (
+        client.put(
+            "/api/v1/admin/model-assignments/text_generation",
+            json={"model_config_id": model["id"]},
+            headers=headers,
+        ).status_code
+        == 200
+    )
+    root = base + "/plot"
+    original = client.post(root + "/chapters", json={"title": "原章节"}, headers=headers).json()
+    person = client.post(base + "/characters", json={"name": "林夏"}, headers=headers).json()
+    body = {
+        "kind": "episode",
+        "title": "雨夜来信",
+        "summary": "林夏进入实验楼",
+        "source_chapter_ids": [original["id"]],
+        "summary_references": [
+            {"kind": "character", "start": 0, "end": 2, "character_id": person["id"]},
+            {"kind": "location", "start": 4, "end": 7},
+        ],
+    }
+    saved = client.post(root + "/chapters", json=body, headers=headers)
+    assert saved.status_code == 201, saved.text
+    episode = saved.json()
+    assert [c["id"] for c in client.get(root + "/chapters").json()["items"]] == [original["id"]]
+    assert client.get(root + "/chapters?kind=episode").json()["items"] == [episode]
+    assert "实验楼" in client.get(root + "/reference-options").json()["locations"]
+    scene_path = root + f"/chapters/{episode['id']}/scenes"
+    request = {
+        "idea": "分析本集",
+        "operation": "episode_plan",
+        "episode_id": episode["id"],
+        "expected_version": episode["version"],
+        "scenes_version": client.get(scene_path).json()["version"],
+    }
+    queued = client.post(
+        root + "/jobs", json=request, headers={**headers, "Idempotency-Key": "episode-plan"}
+    )
+    assert queued.status_code == 202, queued.text
+    job = queued.json()
+    script = "林夏攥着纸条推开实验楼的门。\n林夏：有人在吗？"
+    reply = {
+        "episode_title": "雨夜来信",
+        "scene_count": 1,
+        "scenes": [
+            {
+                "sequence": 1,
+                "title": "实验楼入口",
+                "script": script,
+                "location": {"asset_id": None, "name": "实验楼"},
+                "time": "雨夜",
+                "environment_type": "mixed",
+                "characters": [
+                    {"asset_id": person["id"], "name": "林夏"},
+                    {"asset_id": None, "name": "保安"},
+                ],
+                "props": [{"asset_id": None, "name": "纸条"}],
+                "dialogues": [{"sequence": 1, "content": "有人在吗？", "emotion": "nervous"}],
+            }
+        ],
+        "ending_hook": "灯突然熄灭",
+        "warnings": ["补了前往实验楼的动机。"],
+    }
+    asyncio.run(execute(settings, job["id"], reply))
+    result = client.get(root + "/jobs").json()[0]["result"]
+    assert result["notes"] == ["补了前往实验楼的动机。", "结尾悬念：灯突然熄灭"]
+    assert result["props"] == [{"name": "纸条", "usage": "用于：实验楼入口"}]
+    [proposed] = result["chapters"][0]["scenes"]
+    assert proposed["summary"] == script
+    assert (proposed["location"], proposed["time_of_day"]) == ("实验楼", "雨夜")
+    assert proposed["setting"] == ""
+    assert proposed["character_ids"] == [person["id"]]
+    episode_jobs = client.get(root + "/jobs", params={"episode_id": episode["id"]}).json()
+    assert [item["id"] for item in episode_jobs] == [job["id"]]
+    assert episode_jobs[0]["result"]["props"] == result["props"]
+    assert client.get(scene_path).json()["items"] == []
+    apply = root + f"/jobs/{job['id']}/apply"
+    assert client.post(apply, json={"result": result}, headers=headers).status_code == 200
+    assert client.post(apply, json={"result": result}, headers=headers).status_code == 200
+    assert [s["title"] for s in client.get(scene_path).json()["items"]] == ["实验楼入口"]
+    assert client.get(root + f"/chapters/{original['id']}/scenes").json()["items"] == []
+    production = client.post(
+        f"/api/v1/projects/{project}/productions",
+        json={
+            "story_id": base.split("/")[-1],
+            "title": episode["title"],
+            "selections": [{"chapter_id": episode["id"]}],
+        },
+        headers=headers,
+    )
+    assert production.status_code == 201, production.text
+    selected = production.json()["snapshot"]["chapters"]
+    assert [c["id"] for c in selected] == [episode["id"]]
+    assert selected[0]["scenes"][0]["title"] == "实验楼入口"
+
+
+def breakdown_context(**episode):
+    return {
+        "story": {"title": "我的老师", "description": None},
+        "characters": [{"id": "c1", "name": "周远", "profile": {"personality": {"核心": "冷静"}}}],
+        "relationships": [],
+        "chapters": [],
+        "episode": {
+            "number": 2,
+            "title": "雨夜",
+            "outline": "大纲里的 {{characters}} 与 {花括号}",
+            "references": [],
+            "source_chapters": [],
+            "previous_episode": None,
+            "next_episode": None,
+            "existing_scenes": [],
+            **episode,
+        },
+    }
+
+
+def test_scene_breakdown_prompt_fills_inputs_without_expanding_story_text():
+    request = PlotGenerateInput(idea="补齐动机", operation="episode_plan")
+    prompt = build_prompt(request, breakdown_context())
+    assert "本集原始大纲：大纲里的 {{characters}} 与 {花括号}" in prompt
+    assert "当前集数：2" in prompt and "冷静" in prompt and "补齐动机" in prompt
+    assert "故事类型：未提供" in prompt
+    assert '"dialogue_sequences": [1]' in prompt
+    assert "{{project_name}}" not in prompt
+
+
+def test_scene_breakdown_prompt_drops_oldest_scenes_before_the_outline():
+    request = PlotGenerateInput(idea="分场", operation="episode_plan")
+    scenes = [f"场景{i}：" + "雨" * 170 for i in range(200)]
+    prompt = build_prompt(request, breakdown_context(outline="完整大纲", existing_scenes=scenes))
+    assert len(prompt) <= PROMPT_LIMIT
+    assert "完整大纲" in prompt and "场景199：" in prompt and "场景0：" not in prompt
+
+
+def test_other_operations_keep_their_own_instructions():
+    context = breakdown_context()
+    context.pop("episode")
+    prompt = build_prompt(PlotGenerateInput(idea="续写", operation="inline_continue"), context)
+    assert "inline_continue 紧接 scene.summary" in prompt
+    assert "智能分场" not in prompt
+
+
 def test_invalid_output_is_repaired_once(text_api):  # noqa: F811
     client, settings = text_api
     owner, h, base, _ = setup(client, settings)
@@ -367,3 +519,88 @@ def test_ai_local_apply_rejects_newer_human_edit(text_api):  # noqa: F811
     )
     assert client.get(root + "/scenes/" + scene["id"]).json()["title"] == "人工修改"
     assert not client.get(root + "/jobs").json()[0]["applied"]
+
+
+def block_job(text_api, operation):  # noqa: F811
+    """A scene with two saved blocks and one queued job against its first block."""
+    client, settings = text_api
+    owner, h, base, _ = setup(client, settings)
+    asyncio.run(_grant(settings, owner.email))
+    model = _publish(client, settings, model_name="gpt-4o", capability="text_generation")
+    client.put(
+        "/api/v1/admin/model-assignments/text_generation",
+        json={"model_config_id": model["id"]},
+        headers=h,
+    )
+    root = base + "/plot"
+    chapter = client.post(root + "/chapters", json={"title": "初遇"}, headers=h).json()
+    blocks = [{"id": str(uuid4()), "type": "action", "content": text} for text in ("推门", "落座")]
+    scene = client.post(
+        root + f"/chapters/{chapter['id']}/scenes",
+        json={"title": "雨夜", "location": "咖啡馆", "blocks": blocks},
+        headers=h,
+    ).json()
+    request = {
+        "idea": "丰富动作",
+        "operation": operation,
+        "scene_id": scene["id"],
+        "expected_version": 1,
+        **({} if operation == "continue" else {"block_id": blocks[0]["id"]}),
+    }
+    job = client.post(root + "/jobs", json=request, headers={**h, "Idempotency-Key": "b"}).json()
+    return client, settings, h, root, scene, job
+
+
+@pytest.mark.parametrize(
+    ("operation", "expected"),
+    [("polish", ["新内容", "落座"]), ("continue", ["推门", "落座", "新内容"])],
+)
+def test_block_results_replace_the_selection_or_append(text_api, operation, expected):  # noqa: F811
+    client, settings, h, root, scene, job = block_job(text_api, operation)
+    result = {"blocks": [{"id": str(uuid4()), "type": "action", "content": "新内容"}]}
+    asyncio.run(execute(settings, job["id"], result))
+    response = client.post(root + f"/jobs/{job['id']}/apply", json={"result": result}, headers=h)
+    assert response.status_code == 200, response.text
+    saved = client.get(root + "/scenes/" + scene["id"]).json()
+    assert [b["content"] for b in saved["blocks"]] == expected
+    assert (saved["title"], saved["location"], saved["version"]) == ("雨夜", "咖啡馆", 2)
+
+
+def test_result_naming_an_unknown_character_is_repaired_then_rejected(text_api):  # noqa: F811
+    client, settings, _, root, _, job = block_job(text_api, "continue")
+    line = {"id": str(uuid4()), "type": "dialogue", "content": "你好"}
+    result = {"blocks": [{**line, "character_id": str(uuid4())}]}
+    asyncio.run(execute(settings, job["id"], result))
+    assert client.get(root + "/jobs").json()[0]["status"] == "queued"
+    asyncio.run(execute(settings, job["id"], result))
+    failed = client.get(root + "/jobs").json()[0]
+    assert (failed["status"], failed["result"]) == ("failed", None)
+    assert "已修复一次" in failed["error"]
+
+
+@pytest.mark.parametrize(
+    ("completion", "minutes", "status"),
+    [("running", 1, "running"), ("running", 16, "failed"), ("failed", 1, "failed")],
+)
+def test_job_follows_its_text_completion(text_api, completion, minutes, status):  # noqa: F811
+    client, settings, _, root, _, job = block_job(text_api, "polish")
+
+    async def follow():
+        engine = create_db_engine(settings)
+        factory = create_session_factory(engine)
+        projects = ProjectService(AuthService(settings))
+        stories = StoryService(projects, UploadService(settings))
+        plots = StorylineService(stories, CharacterService(projects, stories))
+        async with factory() as session:
+            row = await session.get(PlotJob, UUID(job["id"]))
+            text = await session.get(TextCompletion, row.completion_id)
+            text.status = completion
+            text.updated_at = datetime.now(UTC) - timedelta(minutes=minutes)
+            await session.commit()
+        await PlotAIService(plots, TextCompletionService(settings, factory)).collect(factory)
+        await engine.dispose()
+
+    asyncio.run(follow())
+    current = client.get(root + "/jobs").json()[0]
+    assert current["status"] == status
+    assert bool(current["error"]) == (status == "failed")

@@ -2,11 +2,20 @@
 
 import hashlib
 import json
+from collections import defaultdict
 from copy import deepcopy
 from datetime import UTC, datetime
+from pathlib import PurePath
+from unicodedata import normalize
 
 from app.core.errors import ConflictError, ValidationError
-from app.modules.production.schemas import Board, ProductionSource, SourceChapter, SourceImpact
+from app.modules.production.schemas import (
+    Board,
+    ProductionSource,
+    SourceChapter,
+    SourceImpact,
+    SuggestedSceneReference,
+)
 
 
 def select_snapshot(snapshot, selections):
@@ -44,12 +53,50 @@ def fingerprint(snapshot):
     return hashlib.sha256(json.dumps(stable, sort_keys=True).encode()).hexdigest()
 
 
+def match_scene_assets(scenes, assets):
+    """Match AI scene names against real story images, prioritizing explicit links."""
+
+    def key(value):
+        return " ".join(normalize("NFKC", value).casefold().split())
+
+    linked = {}
+    named = defaultdict(list)
+    for asset in assets:
+        if asset.kind != "image" or any(ref.type == "character" for ref in asset.references):
+            continue
+        for ref in asset.references:
+            if ref.type == "scene":
+                linked.setdefault(str(ref.id), asset)
+        for name in {key(asset.name), key(PurePath(asset.filename).stem)} - {""}:
+            named[name].append(asset)
+
+    suggestions = {}
+    for scene in scenes:
+        asset = linked.get(scene["id"])
+        if asset is None:
+            for label in (scene["title"], scene.get("location", "")):
+                candidates = named.get(key(label), [])
+                if len(candidates) == 1:
+                    asset = candidates[0]
+                    break
+        if asset:
+            suggestions[scene["id"]] = SuggestedSceneReference(
+                source=asset.source, id=asset.id, name=asset.name, thumbnail_url=asset.thumbnail_url
+            )
+    return suggestions
+
+
 class ProductionSources:
     def __init__(self, service):
         self.service = service
 
-    async def source(self, uow, actor, project, story):
+    async def source(self, uow, actor, project, story, *, suggest_assets=False):
         snapshot = await self.service.plots.production_snapshot(uow, actor, project, story)
+        suggestions = (
+            await self.suggest_scene_assets(uow, actor, project, story, snapshot["chapters"])
+            if suggest_assets
+            else {}
+        )
         context = await self.service.plots.characters.storyline_context(uow, actor, project, story)
         names = {c["id"]: c["name"] for c in context["characters"]}
         chapters = []
@@ -66,15 +113,19 @@ class ProductionSources:
                     version=chapter["version"],
                     scenes=[
                         {
-                            k: s[k]
-                            for k in [
-                                "id",
-                                "title",
-                                "summary",
-                                "version",
-                                "character_ids",
-                                "blocks",
-                            ]
+                            **{
+                                k: s[k]
+                                for k in [
+                                    "id",
+                                    "title",
+                                    "summary",
+                                    "version",
+                                    "character_ids",
+                                    "blocks",
+                                ]
+                            },
+                            "location": s.get("location", ""),
+                            "suggested_reference": suggestions.get(s["id"]),
                         }
                         for s in chapter["scenes"]
                     ],
@@ -83,6 +134,15 @@ class ProductionSources:
                 )
             )
         return ProductionSource(story_id=story, title=snapshot["story"]["title"], chapters=chapters)
+
+    async def suggest_scene_assets(self, uow, actor, project, story, chapters, *, excluded=()):
+        scenes = [s for c in chapters for s in c["scenes"] if s["id"] not in excluded]
+        if not scenes:
+            return {}
+        library = await self.service.resources.list(
+            uow, actor, project, story, category="scene", limit=300
+        )
+        return match_scene_assets(scenes, library.items)
 
     async def impact(self, uow, actor, project, identity):
         row = await self.service.get(uow, actor, project, identity)

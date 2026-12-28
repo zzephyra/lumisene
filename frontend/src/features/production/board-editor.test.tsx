@@ -2,7 +2,12 @@ import { useState } from "react";
 import { reviewShots } from "./shot-review";
 import { describe, it, expect, vi } from "vitest";
 import { render, screen, fireEvent } from "@testing-library/react";
-import { duplicateShot, mergeShots, Storyboard } from "./board-editor";
+import {
+  duplicateShot,
+  insertBridgeShot,
+  mergeShots,
+  Storyboard,
+} from "./board-editor";
 import { newShot, type Board } from "./api";
 function fixture(): Board {
   return {
@@ -31,6 +36,26 @@ function fixture(): Board {
   };
 }
 describe("分镜编辑", () => {
+  it("在两镜之间插入续接，保留已采用的前后视频", () => {
+    const original = fixture();
+    const [previous, next] = original.scenes![0].shots!;
+    previous.end_state = "推开门";
+    next.start_state = "走到桌边";
+    next.selected_video_id = "next-version";
+    const result = insertBridgeShot(original, "a", "continue", true)!;
+    expect(result.bridge).toMatchObject({
+      transition: "continue",
+      start_state: "推开门",
+      end_state: "走到桌边",
+      selected_video_id: null,
+      confirmed: false,
+    });
+    expect(
+      result.board.scenes![0].shots!.map((shot) => shot.selected_video_id),
+    ).toEqual(["version", null, "next-version"]);
+    expect(result.board.scenes![0].shots![2].transition).toBe("cut");
+    expect(original.scenes![0].shots).toHaveLength(2);
+  });
   it("复制使用新ID并清除生成版本，原镜头保持不变", () => {
     const original = fixture(),
       next = duplicateShot(original, "a");

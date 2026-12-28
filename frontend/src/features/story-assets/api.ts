@@ -1,7 +1,7 @@
 import { ApiError, apiRequest } from "../../lib/api";
 import { isRecord } from "../../lib/record";
 
-export type LibraryCategory = "all" | "character" | "scene" | "shot" | "video" | "document";
+export type LibraryCategory = "all" | "character" | "scene" | "shot" | "video" | "document" | "prop";
 export type LibrarySort = "newest" | "oldest" | "name";
 export type LibraryKind = "image" | "video" | "document";
 export type LibrarySource = "upload" | "generated";

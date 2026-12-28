@@ -24,6 +24,8 @@ const story: Story = {
   description: null,
   cover_upload_id: null,
   cover_url: null,
+  visual_style: null,
+  aspect_ratio: null,
   version: 1,
   created_at: "2026-10-01T00:00:00Z",
   updated_at: "2026-10-02T00:00:00Z",

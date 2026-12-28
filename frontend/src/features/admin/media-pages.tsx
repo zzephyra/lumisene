@@ -336,11 +336,6 @@ function MediaInventory({ mode }: { mode: MediaMode }) {
           />
         </>
       )}
-      <p className="admin-console-boundary">
-        {exports
-          ? "页面可见时每 10 秒刷新。仅排队任务可取消，不会中断运行中的渲染或重新导出。"
-          : "此处仅展示资产元数据，不提供私有媒体预览、下载或删除。"}
-      </p>
       {selected && (
         <MediaDetail
           key={selected.id}

@@ -2190,3 +2190,91 @@
   max-width: 85ch;
   line-height: 1.7;
 }
+
+.production-bridge-frames {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+.production-bridge-frames figure > div {
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  border: 1px solid var(--color-line);
+  border-radius: 8px;
+  aspect-ratio: 16 / 9;
+  background: var(--color-canvas);
+  color: var(--color-muted);
+  font-size: 12px;
+}
+.production-bridge-frames img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+.production-bridge-frames figcaption {
+  margin-top: 5px;
+  color: var(--color-muted);
+  font-size: 12px;
+}
+.production-bridge-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.production-workbench-embedded {
+  container: episode-video / inline-size;
+  height: clamp(560px, 78vh, 940px);
+  border: 1px solid var(--color-line);
+  border-radius: 14px;
+}
+.production-episode-progress {
+  padding: 8px 16px;
+  border-bottom: 1px solid var(--color-line);
+  color: var(--color-muted);
+}
+@container episode-video (max-width: 700px) {
+  .production-workbench-embedded .production-columns {
+    grid-template-columns: minmax(115px, 0.45fr) minmax(0, 1fr);
+  }
+  .production-workbench-embedded .production-inspector {
+    position: absolute;
+    right: 0;
+    width: min(320px, 100%);
+    z-index: 4;
+    background: var(--color-panel);
+  }
+  .production-workbench-embedded .production-columns {
+    position: relative;
+  }
+}
+
+.production-auto-reference {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding-block: 5px;
+  color: var(--color-muted);
+}
+.production-auto-reference img {
+  width: 72px;
+  height: 43px;
+  border: 1px solid var(--color-line);
+  border-radius: 6px;
+  object-fit: contain;
+  background: var(--color-canvas);
+}
+.production-reference-details {
+  margin-top: 5px;
+}
+.production-reference-details summary {
+  width: fit-content;
+  color: var(--color-muted);
+  cursor: pointer;
+}
+.production-reference-details[open] summary,
+.production-reference-details summary:hover {
+  color: var(--color-ink);
+}

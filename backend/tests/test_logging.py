@@ -1,3 +1,4 @@
+import json
 import os
 from datetime import UTC, datetime, timedelta
 
@@ -43,6 +44,32 @@ def test_log_file_keeps_recent_lines_and_drops_expired_files(tmp_path, capsys) -
     assert "chat_auto_image_failed" in written
     assert "turn-1" in written
     assert "chat_auto_image_failed" in capsys.readouterr().out
+    configure_logging(make_settings())
+
+
+def test_logs_keep_chinese_text_readable(tmp_path, capsys) -> None:
+    configure_logging(
+        make_settings(environment="development", log_dir=str(tmp_path), log_service="api")
+    )
+    get_logger("test").info("readable", name="林夏")
+
+    assert "林夏" in capsys.readouterr().out
+    assert "林夏" in (tmp_path / "api.log").read_text(encoding="utf-8")
+    configure_logging(make_settings())
+
+
+def test_development_console_expands_nested_data_only(tmp_path, capsys) -> None:
+    configure_logging(
+        make_settings(environment="development", log_dir=str(tmp_path), log_service="api")
+    )
+    get_logger("test").info("nested", context={"name": "林夏"})
+    get_logger("test").info("flat", turn_id="turn-1")
+
+    console = capsys.readouterr().out
+    assert '\n  "context": {\n    "name": "林夏"\n  }' in console
+    assert '{"turn_id": "turn-1", "event": "flat"' in console
+    lines = (tmp_path / "api.log").read_text(encoding="utf-8").splitlines()
+    assert [json.loads(line)["event"] for line in lines] == ["nested", "flat"]
     configure_logging(make_settings())
 
 

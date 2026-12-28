@@ -1,3 +1,4 @@
+import json
 import logging
 import re
 import sys
@@ -78,15 +79,29 @@ class _RetentionRotatingHandler(TimedRotatingFileHandler):
         purge_expired_logs(Path(self.baseFilename).parent, self.service_name, self.retention_days)
 
 
+def _expand_nested(message: str) -> str:
+    """Indent log lines carrying nested data; flat events stay on one line."""
+
+    try:
+        event = json.loads(message)
+    except ValueError:
+        return message
+    if not isinstance(event, dict) or not any(isinstance(v, dict | list) for v in event.values()):
+        return message
+    ending = "\n" if message.endswith("\n") else ""
+    return json.dumps(event, ensure_ascii=False, indent=2) + ending
+
+
 class _Tee:
     """Write each rendered log line to the console and the retention-managed file."""
 
-    def __init__(self, stream, handler: logging.Handler | None) -> None:
+    def __init__(self, stream, handler: logging.Handler | None, *, expand: bool = False) -> None:
         self._stream = stream
         self._handler = handler
+        self._expand = expand
 
     def write(self, message: str) -> int:
-        self._stream.write(message)
+        self._stream.write(_expand_nested(message) if self._expand else message)
         self._stream.flush()
         if self._handler is not None and message.strip():
             self._handler.emit(
@@ -132,10 +147,13 @@ def configure_logging(settings: Settings) -> None:
             structlog.contextvars.merge_contextvars,
             structlog.processors.add_log_level,
             structlog.processors.TimeStamper(fmt="iso", utc=True),
-            structlog.processors.JSONRenderer(),
+            structlog.processors.JSONRenderer(ensure_ascii=False),
         ],
         wrapper_class=structlog.make_filtering_bound_logger(level),
-        logger_factory=structlog.PrintLoggerFactory(file=_Tee(sys.stdout, handler)),
+        logger_factory=structlog.PrintLoggerFactory(
+            # Files keep one JSON object per line so they stay searchable.
+            file=_Tee(sys.stdout, handler, expand=settings.environment == "development")
+        ),
         cache_logger_on_first_use=False,
     )
 

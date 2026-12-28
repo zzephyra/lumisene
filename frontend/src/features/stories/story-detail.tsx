@@ -23,6 +23,7 @@ import { Button } from "../../components/ui/button";
 import { isApiError } from "../../lib/api";
 import { StoryAssetLibrary } from "../story-assets/library";
 import { StorylinePage } from "../storyline/storyline-page";
+import { EpisodeWorkspace } from "../storyline/episode-workspace";
 import { CharacterGraph } from "../character-graph/character-graph";
 import { CharactersPage } from "../characters/characters-page";
 import { getStory, updateStory, type StoryInput } from "./api";
@@ -62,6 +63,10 @@ export function StoryDetail({
       : "plot";
   const tab = current === "relations" ? "characters" : current;
   const root = `/projects/${projectId}/stories/${storyId}`;
+  const originalChapters = params.get("view") === "chapters";
+  function openVideo() {
+    setCreatingVideo(true);
+  }
 
   async function save(value: StoryInput) {
     if (!story) return;
@@ -114,10 +119,10 @@ export function StoryDetail({
           ))}
         </nav>
         <div className="story-actions">
-          {story && (
+          {story && (current !== "plot" || originalChapters) && (
             <Button
               className="story-generate-button h-8 px-3"
-              onClick={() => setCreatingVideo(true)}
+              onClick={() => openVideo()}
             >
               <Clapperboard size={17} />
               生成视频
@@ -177,7 +182,7 @@ export function StoryDetail({
               <StoryFilms
                 projectId={projectId}
                 storyId={story.id}
-                onCreate={() => setCreatingVideo(true)}
+                onCreate={() => openVideo()}
               />
             )}
             {current === "characters" && (
@@ -196,13 +201,26 @@ export function StoryDetail({
                 />
               </div>
             )}
-            {current === "plot" && (
-              <StorylinePage
-                key={story.id}
-                projectId={projectId}
-                storyId={story.id}
-              />
-            )}
+            {current === "plot" &&
+              (originalChapters ? (
+                <div className="story-chapter-view">
+                  <Link className="story-chapter-back" to={`${root}/plot`}>
+                    <ArrowLeft size={16} /> 返回分集创作
+                  </Link>
+                  <StorylinePage
+                    key={story.id}
+                    projectId={projectId}
+                    storyId={story.id}
+                  />
+                </div>
+              ) : (
+                <EpisodeWorkspace
+                  key={story.id}
+                  projectId={projectId}
+                  storyId={story.id}
+                  storyRoot={root}
+                />
+              ))}
             {current === "resources" && (
               <StoryAssetLibrary projectId={projectId} storyId={story.id} />
             )}
@@ -215,6 +233,8 @@ export function StoryDetail({
           projectId={projectId}
           storyId={story.id}
           storyTitle={story.title}
+          storyStyle={story.visual_style}
+          storyRatio={story.aspect_ratio}
           open={creatingVideo}
           onClose={() => setCreatingVideo(false)}
         />

@@ -263,6 +263,12 @@ def test_queue_does_not_call_provider_and_worker_stores_the_reply(text_api) -> N
         headers=_mutation_headers(client, settings),
     )
     assert queued.status_code == 202
+    too_long = client.post(
+        f"/api/v1/projects/{project_id}/text-completions",
+        json={"prompt": "x" * 10001},
+        headers=_mutation_headers(client, settings),
+    )
+    assert too_long.status_code == 422
     body = queued.json()
     assert body["status"] == "queued"
     assert body["content"] is None

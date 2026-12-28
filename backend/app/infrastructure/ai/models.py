@@ -100,7 +100,7 @@ class TextCompletion(UUIDPrimaryKeyMixin, TimestampMixin, Base):
             name="ck_text_completions_status",
         ),
         CheckConstraint(
-            "char_length(prompt) BETWEEN 1 AND 10000",
+            "char_length(prompt) BETWEEN 1 AND 30000",
             name="ck_text_completions_prompt_length",
         ),
     )

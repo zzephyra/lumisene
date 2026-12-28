@@ -84,7 +84,7 @@ class LibraryRepository:
             .group_by(*media.c)
         )
         filters = []
-        if category in {"character", "scene", "shot"}:
+        if category in {"character", "scene", "shot", "prop"}:
             filters.append(func.bool_or(refs.c.category == category))
         if category in {"video", "document"}:
             statement = statement.where(media.c.kind == category)

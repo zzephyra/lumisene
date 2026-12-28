@@ -7,10 +7,12 @@ import {
   DialogTitle,
 } from "../../components/ui/dialog";
 import { Input } from "../../components/ui/input";
+import { Select } from "../../components/ui/select";
 import { Textarea } from "../../components/ui/textarea";
 import { uploadFile } from "../uploads";
 import type { Story } from "./api";
 import { StoryCover } from "./story-cover";
+import { STYLE_OPTIONS, type VisualStyle } from "./visual-styles";
 
 const IMAGE_TYPES = new Set(["image/jpeg", "image/png", "image/webp"]);
 
@@ -31,10 +33,12 @@ export function StoryDialog({
     title: string;
     description: string;
     cover_upload_id: string | null;
+    visual_style: VisualStyle | null;
   }) => void;
 }) {
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
+  const [style, setStyle] = useState<VisualStyle | null>(null);
   const [coverId, setCoverId] = useState<string | null>(null);
   const [coverUrl, setCoverUrl] = useState<string | null>(null);
   const [uploading, setUploading] = useState(false);
@@ -44,6 +48,7 @@ export function StoryDialog({
     if (!open) return;
     setTitle(story?.title ?? "");
     setDescription(story?.description ?? "");
+    setStyle(story?.visual_style ?? null);
     setCoverId(story?.cover_upload_id ?? null);
     setCoverUrl(story?.cover_url ?? null);
     setLocalError("");
@@ -102,6 +107,7 @@ export function StoryDialog({
       title: name,
       description: description.trim(),
       cover_upload_id: coverId,
+      visual_style: style,
     });
   }
 
@@ -114,10 +120,10 @@ export function StoryDialog({
       }}
     >
       <DialogContent
-        className="max-w-lg"
+        className="max-h-[calc(100dvh-32px)] max-w-lg overflow-y-auto"
         aria-describedby="story-form-description"
       >
-        <DialogTitle>{story ? "编辑故事" : "新建故事"}</DialogTitle>
+        <DialogTitle>编辑故事</DialogTitle>
         <DialogDescription id="story-form-description">
           名称必填，介绍和封面可以稍后补充。
         </DialogDescription>
@@ -166,6 +172,18 @@ export function StoryDialog({
             onChange={(event) => setTitle(event.target.value)}
           />
         </label>
+        <div className="mt-4 text-sm text-muted">
+          <label htmlFor="story-style">视觉风格</label>
+          <Select
+            id="story-style"
+            className="mt-2"
+            disabled={pending}
+            options={STYLE_OPTIONS}
+            placeholder="未设置"
+            value={style ?? ""}
+            onChange={(value) => setStyle(value as VisualStyle)}
+          />
+        </div>
         <label className="mt-4 block text-sm text-muted">
           故事介绍
           <Textarea
@@ -189,7 +207,7 @@ export function StoryDialog({
             取消
           </Button>
           <Button disabled={pending || uploading} onClick={submit}>
-            {pending ? "正在保存…" : story ? "保存" : "创建"}
+            {pending ? "正在保存…" : "保存"}
           </Button>
         </div>
       </DialogContent>

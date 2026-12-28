@@ -10,7 +10,7 @@ from app.core.errors import ApplicationError, ConflictError, ValidationError
 from app.core.logging import get_logger
 from app.infrastructure.db.session import UnitOfWork
 from app.modules.characters.images import CharacterImagesService
-from app.modules.production.continuity import validate_continuous_take
+from app.modules.production.continuity import preceding_continuation, validate_continuous_take
 from app.modules.production.duration import allocate
 from app.modules.production.media import ProductionMedia
 from app.modules.production.models import ProductionRun
@@ -21,6 +21,7 @@ from app.modules.production.prompts import (
     validate_plan,
 )
 from app.modules.production.schemas import Board, ProductionSettings, SaveBoard
+from app.modules.production.source import ProductionSources
 
 logger = get_logger(__name__)
 
@@ -32,7 +33,13 @@ class ProductionPlanning:
     async def submit(self, uow, actor, project, identity, payload, key):
         service = self.productions
         row = await service.get(uow, actor, project, identity, lock=True)
-        request = {"kind": "plan", **payload.model_dump(mode="json")}
+        request = {
+            "kind": "plan",
+            **payload.model_dump(
+                mode="json",
+                exclude=set() if payload.auto_match_references else {"auto_match_references"},
+            ),
+        }
         old, digest = await service.replay(uow, row, actor, key, request)
         if old:
             return await service.view(uow, actor, project, identity)
@@ -52,7 +59,26 @@ class ProductionPlanning:
                 for v in c.parameters.get("duration", [])
             }
         )
-        request["settings_snapshot"] = row.settings
+        settings = row.settings
+        if payload.auto_match_references and any(
+            c.operation == "image_to_image" and c.available for c in capabilities
+        ):
+            explicit = settings.get("scene_references", {})
+            suggestions = await ProductionSources(service).suggest_scene_assets(
+                uow, actor, project, row.story_id, row.snapshot["chapters"], excluded=explicit
+            )
+            if suggestions:
+                settings = {
+                    **settings,
+                    "scene_references": {
+                        **explicit,
+                        **{
+                            scene: [{"source": asset.source, "id": str(asset.id)}]
+                            for scene, asset in suggestions.items()
+                        },
+                    },
+                }
+        request["settings_snapshot"] = settings
         request["durations"] = durations
         instruction = payload.instruction
         if payload.shot_id:
@@ -66,7 +92,7 @@ class ProductionPlanning:
         prompt = plan_prompt(
             row.snapshot,
             instruction,
-            row.settings,
+            settings,
             max_clip=max(durations) if durations else None,
         )
         task = await service.completions.submit(
@@ -220,8 +246,15 @@ class ProductionPlanning:
                                 )
                                 if (
                                     refs
-                                    and not shot.character_image_id
+                                    and (
+                                        job.request.get("auto_match_references")
+                                        or not shot.character_image_id
+                                    )
                                     and shot.transition != "continue"
+                                    and not (
+                                        job.request.get("auto_match_references")
+                                        and preceding_continuation(result, shot, config)
+                                    )
                                 ):
                                     ref = refs[0]
                                     if ref["source"] == "upload":

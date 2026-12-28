@@ -68,7 +68,7 @@ async def resources(
     uow: UowDep,
     principal: PrincipalDep,
     library: LibraryDep,
-    category: Literal["all", "character", "scene", "shot", "video", "document"] = "all",
+    category: Literal["all", "character", "scene", "shot", "video", "document", "prop"] = "all",
     search: str = "",
     sort: Literal["newest", "oldest", "name"] = "newest",
     offset: int = Query(default=0, ge=0),

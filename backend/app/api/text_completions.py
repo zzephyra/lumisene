@@ -4,6 +4,7 @@ from fastapi import APIRouter, Response
 
 from app.api.deps import MutationDep, PrincipalDep, ProjectServiceDep, TextCompletionDep, UowDep
 from app.api.security import no_store
+from app.infrastructure.ai.domain import PROMPT_MAX_LENGTH
 from app.infrastructure.ai.models import TextCompletion
 from app.infrastructure.ai.schemas import (
     SubmitTextCompletionRequest,
@@ -34,6 +35,7 @@ async def submit_text_completion(
         project_id=project_id,
         actor_id=principal.user_id,
         prompt=payload.prompt,
+        max_length=PROMPT_MAX_LENGTH,
     )
     no_store(response)
     return _response(row)
